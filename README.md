@@ -60,3 +60,4 @@ src/components/  App, Home, Profile (selfie), GameScreen, EndScreen, Leaderboard
 src/app/api/     score (POST) · leaderboard (GET)      src/lib/server/store.ts  Redis / in-memory
 ```
 Rename the game: `appTitle` in `src/game/i18n.ts` and `metadata` in `src/app/layout.tsx`.
+
