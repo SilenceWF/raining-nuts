@@ -69,7 +69,6 @@ html[lang="el"] .display, html[lang="el"] .btn { font-weight: 700; letter-spacin
 .title { text-align: center; margin: 6px 0 0; font-size: clamp(54px, 17vw, 84px); line-height: 0.92; transform: rotate(-3deg);
   background: linear-gradient(180deg, #fff 0%, #ffe27a 45%, #ff9a1f 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   -webkit-text-stroke: 0; filter: drop-shadow(0 4px 0 #6e0a18) drop-shadow(0 0 18px rgba(255, 190, 60, 0.45)); animation: bob 3.6s ease-in-out infinite; }
-html[lang="el"] .title { font-size: clamp(38px, 11.5vw, 58px); }
 .subtitle { text-align: center; font-size: 22px; margin: 6px 0 0; color: #fff; text-shadow: 0 2px 0 #2a0a24; letter-spacing: 2px; }
 @keyframes bob { 0%, 100% { transform: rotate(-3deg) translateY(0); } 50% { transform: rotate(-2deg) translateY(-6px); } }
 

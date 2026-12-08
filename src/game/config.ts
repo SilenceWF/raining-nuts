@@ -3,7 +3,7 @@
 // ───────────────────────────────────────────────────────────────
 
 export const BRAND = {
-  title: { en: "Nutty Year's Eve", el: "Nutty Year's Eve" },
+  title: { en: "Dryfo Falling Nuts", el: "Dryfo Falling Nuts" },
   company: "Dryfo",
 };
 

@@ -2,8 +2,8 @@ export type Lang = "en" | "el";
 
 const dict = {
   en: {
-    appTitle: "Nutty Year's Eve",
-    appSub: "The Great Nut Catch",
+    appTitle: "Dryfo Falling Nuts",
+    appSub: "Catch the nuts, catch the year!",
     play: "PLAY",
     playAgain: "PLAY AGAIN",
     leaderboard: "Leaderboard",
@@ -58,11 +58,11 @@ const dict = {
     left: "left",
     langName: "EN",
     totalPlayers: "players",
-    partyTag: "Dryfo ✦ Anniversary Party",
+    partyTag: "Anniversary Party ✦ Year's Eve",
   },
   el: {
-    appTitle: "Nutty Year's Eve",
-    appSub: "Το Μεγάλο Πιάσιμο",
+    appTitle: "Dryfo Falling Nuts",
+    appSub: "Πιάσε τους καρπούς, πιάσε τη χρονιά!",
     play: "ΠΑΙΞΕ",
     playAgain: "ΞΑΝΑ",
     leaderboard: "Κατάταξη",
@@ -117,7 +117,7 @@ const dict = {
     left: "απομένουν",
     langName: "EL",
     totalPlayers: "παίκτες",
-    partyTag: "Dryfo ✦ Πάρτι Επετείου",
+    partyTag: "Πάρτι Επετείου ✦ Year's Eve",
   },
 } as const;
 

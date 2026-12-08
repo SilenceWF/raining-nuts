@@ -1,4 +1,4 @@
-# 🌰 Nutty Year's Eve – The Great Nut Catch
+# 🌰 Dryfo Falling Nuts
 
 Arcade catcher for the company anniversary / New Year's Eve party. Mobile-first web app (Next.js + canvas),
 Greek + English, shared top‑10 leaderboard, selfie head, synthesized music & SFX. No image/audio files at all –

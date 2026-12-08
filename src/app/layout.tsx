@@ -6,7 +6,7 @@ import "@fontsource/comfortaa/700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Nutty Year's Eve – The Great Nut Catch",
+  title: "Dryfo Falling Nuts",
   description: "Catch the nuts and dried fruits, dodge the flaming coal, climb the leaderboard!",
 };
 
