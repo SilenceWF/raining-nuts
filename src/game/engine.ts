@@ -414,8 +414,8 @@ export class Game {
     const c = this.ctx;
     const cv = this.o.canvas;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = "#070b26"; c.fillRect(0, 0, cv.width, cv.height);
-    c.fillStyle = "#b3c8ec"; c.fillRect(0, this.offY + H * this.scale - 2, cv.width, cv.height);
+    c.fillStyle = this.scene.sky.top; c.fillRect(0, 0, cv.width, cv.height);
+    c.fillStyle = this.scene.sky.gBot; c.fillRect(0, this.offY + H * this.scale - 2, cv.width, cv.height);
     c.setTransform(this.scale, 0, 0, this.scale, this.offX, this.offY);
     c.save();
     if (this.fx.shake > 0 && !this.fx.reduced) c.translate((Math.random() - 0.5) * this.fx.shake, (Math.random() - 0.5) * this.fx.shake);
@@ -645,8 +645,9 @@ export class Game {
     c.save();
     // score
     c.textBaseline = "alphabetic"; c.textAlign = "left";
-    c.font = `700 12px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.85)";
-    c.fillText(t.score, 22, 46);
+    const label = (str: string, x: number) => { c.lineJoin = "round"; c.strokeStyle = "rgba(10,20,60,.75)"; c.lineWidth = 3.5; c.strokeText(str, x, 46); c.fillStyle = "rgba(255,255,255,.95)"; c.fillText(str, x, 46); };
+    c.font = `700 12px ${FONT_BODY}`;
+    label(t.score, 22);
     const sc = Math.round(this.shown);
     const pulse = 1 + this.scorePulse * 0.22;
     c.save(); c.translate(20, 94); c.scale(pulse, pulse);
@@ -656,7 +657,7 @@ export class Game {
     c.fillStyle = g; c.fillText(String(sc), 0, 0); c.restore();
     // pool
     c.textAlign = "right";
-    c.font = `700 12px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.85)"; c.fillText(t.itemsLeft, W - 22, 46);
+    c.font = `700 12px ${FONT_BODY}`; label(t.itemsLeft, W - 22);
     const left = Math.max(0, POOL_SIZE - this.foodsDone);
     c.font = `44px ${FONT_DISPLAY}`; c.strokeStyle = "#2a0a24"; c.lineWidth = 8; c.lineJoin = "round";
     c.strokeText(String(left), W - 20, 92); c.fillStyle = "#fff"; c.fillText(String(left), W - 20, 92);
@@ -678,8 +679,8 @@ export class Game {
     for (let i = 1; i < WAVES; i++) c.fillRect(bx + (bw * i) / WAVES - 0.5, by, 1, bh);
     // wave label
     const wv = Math.min(WAVES, Math.floor(Math.min(this.spawnIdx, TOTAL_ITEMS - 1) / ITEMS_PER_WAVE) + 1);
-    c.textAlign = "center"; c.font = `700 11px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.8)";
-    c.fillText(`${t.wave} ${wv}/${WAVES}`, W / 2, 46);
+    c.textAlign = "center"; c.font = `700 11px ${FONT_BODY}`;
+    label(`${t.wave} ${wv}/${WAVES}`, W / 2);
     // combo chip: multiplier + 3 pips that fill up towards the next +0.1
     const mult = comboMult(this.streak);
     const hot = this.streak >= COMBO_STEP;
@@ -691,7 +692,7 @@ export class Game {
     c.strokeStyle = "#0b1b3a"; c.lineWidth = 6; c.strokeText(lbl, 0, 0);
     c.fillStyle = hot ? (mult >= COMBO_MAX ? "#ffd23a" : "#9fe0ff") : "rgba(255,255,255,.6)"; c.fillText(lbl, 0, 0);
     c.restore();
-    c.font = `700 10px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.75)"; c.fillText(t.combo.toUpperCase(), cx0 + 58, cy0 - 14);
+    c.font = `700 10px ${FONT_BODY}`; c.lineWidth = 3; c.strokeStyle = "rgba(10,20,60,.75)"; c.strokeText(t.combo.toUpperCase(), cx0 + 58, cy0 - 14); c.fillStyle = "#fff"; c.fillText(t.combo.toUpperCase(), cx0 + 58, cy0 - 14);
     const into = mult >= COMBO_MAX ? COMBO_STEP : this.streak % COMBO_STEP;
     for (let i = 0; i < COMBO_STEP; i++) {
       c.fillStyle = i < into ? (mult >= COMBO_MAX ? "#ffd23a" : "#7fd0ff") : "rgba(255,255,255,.22)";

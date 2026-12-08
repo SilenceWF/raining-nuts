@@ -60,6 +60,11 @@ On the first screen choose **I already play**, type the nickname you used before
 loaded from the leaderboard store (`GET /api/profile?nick=…`), so nobody has to retake the selfie. (A profile exists once the player
 has finished at least one game.)
 
+## Scenery follows the real clock
+Sky, sun/moon, hills, trees and snow ground change with the player's local time (night → dawn → day → sunset → dusk, smooth
+blends; clouds by day, stars + aurora at night). Snow, string lights and the Christmas look are on at every hour.
+Preview any hour by adding `?time=14.5` (or `?time=22`) to the URL. Code: `src/game/daytime.ts`.
+
 ## Controls
 Touch: drag anywhere · Mouse: move · Keyboard: ← → / A D · Esc: pause.
 

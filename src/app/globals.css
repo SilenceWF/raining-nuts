@@ -9,6 +9,8 @@
   --ice: #bfe6ff;
   --glass: rgba(14, 22, 70, 0.62);
   --glass-b: rgba(255, 255, 255, 0.16);
+  /* sky colours follow the real time of day – set by <SkyTheme/> (defaults = night) */
+  --sky-top: #070b26; --sky-mid: #16256a; --sky-low: #3c5aa6; --sky-hor: #c98fb0; --ground: #a9c1ea; --night: 1; --shade: 0;
   --display: "Bangers", "Comfortaa", "Trebuchet MS", sans-serif;
   --body: "Fredoka Variable", "Comfortaa", system-ui, sans-serif;
 }
@@ -22,11 +24,14 @@ html[lang="el"] .display, html[lang="el"] .btn { font-weight: 700; letter-spacin
 .bg {
   position: fixed; inset: 0; z-index: 0;
   background:
-    radial-gradient(120% 60% at 80% 8%, rgba(255, 246, 214, 0.2), transparent 55%),
-    radial-gradient(90% 50% at 10% 20%, rgba(60, 255, 170, 0.12), transparent 60%),
-    radial-gradient(100% 50% at 60% 40%, rgba(150, 100, 255, 0.14), transparent 60%),
-    linear-gradient(180deg, #070b26 0%, #16256a 55%, #3c5aa6 100%);
+    radial-gradient(120% 60% at 80% 8%, rgba(255, 246, 214, calc(0.2 * var(--night))), transparent 55%),
+    radial-gradient(90% 50% at 10% 20%, rgba(60, 255, 170, calc(0.12 * var(--night))), transparent 60%),
+    radial-gradient(100% 50% at 60% 40%, rgba(150, 100, 255, calc(0.14 * var(--night))), transparent 60%),
+    linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 55%, var(--sky-low) 100%);
+  transition: background 1s;
 }
+/* a touch of navy by day so white text stays readable on the bright sky */
+.bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 18, 70, calc(var(--shade) + 0.08)), rgba(8, 18, 70, var(--shade))); pointer-events: none; }
 .snow { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 .app { position: relative; z-index: 2; height: 100dvh; width: 100%; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; }
 .screen > * { flex-shrink: 0; }
@@ -122,13 +127,17 @@ html[lang="el"] .display, html[lang="el"] .btn { font-weight: 700; letter-spacin
 .found { display: flex; align-items: center; gap: 12px; width: 100%; background: linear-gradient(90deg, rgba(61, 220, 132, 0.28), rgba(255, 255, 255, 0.06)); border: 2px solid rgba(61, 220, 132, 0.7); border-radius: 18px; padding: 10px 12px; text-align: left; }
 .found .fn { font-family: var(--display); font-size: 26px; line-height: 1; }
 .found small { display: block; opacity: 0.85; font-size: 13px; }
-.homebtn { width: 56px; padding: 0; display: grid; place-items: center; }
-.homebtn svg { width: 28px; height: 28px; display: block; }
+/* home button: same height as PLAY AGAIN, festive house icon */
+.btn.homebtn { align-self: stretch; width: auto; min-width: 74px; aspect-ratio: 1; padding: 0; border-radius: 24px; display: grid; place-items: center; backdrop-filter: none;
+  background: linear-gradient(180deg, #2a3f9a, #14206a 60%, #0c1550); box-shadow: 0 6px 0 #060a30, 0 14px 26px rgba(10, 20, 90, 0.45), inset 0 0 0 3px rgba(255, 210, 58, 0.9), inset 0 3px 0 rgba(255, 255, 255, 0.3); }
+.btn.homebtn::after { display: block; }
+.btn.homebtn:active { box-shadow: 0 2px 0 #060a30, 0 6px 12px rgba(10, 20, 90, 0.4), inset 0 0 0 3px rgba(255, 210, 58, 0.9); }
+.homebtn svg { width: 56px; height: 56px; display: block; filter: drop-shadow(0 3px 0 rgba(0, 0, 20, 0.45)); }
 .err { color: #ff9aa6; font-weight: 600; font-size: 14px; min-height: 18px; }
 .row-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
 /* ── game ── */
-.gamewrap { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: linear-gradient(180deg, #070b26 50%, #b3c8ec 50%); }
+.gamewrap { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: linear-gradient(180deg, var(--sky-top) 50%, var(--ground) 50%); }
 .gamewrap canvas { touch-action: none; /* the game itself needs free finger movement */ display: block; box-shadow: 0 0 60px rgba(0, 0, 20, 0.6); }
 
 /* ── end screen: 50% score / 50% leaderboard ── */
@@ -148,7 +157,7 @@ html[lang="el"] .display, html[lang="el"] .btn { font-weight: 700; letter-spacin
 @keyframes wob { 0%, 100% { transform: rotate(-3deg) scale(1); } 50% { transform: rotate(3deg) scale(1.08); } }
 .stats { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .stats .chip { font-size: 13px; padding: 4px 10px; }
-.actions { display: flex; gap: 10px; margin-top: 4px; }
+.actions { display: flex; align-items: stretch; justify-content: center; gap: 12px; margin-top: 4px; padding-bottom: 6px; }
 
 .lb { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--glass); border: 2px solid var(--glass-b); border-radius: 22px; padding: 8px 10px 10px; backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(0, 0, 10, 0.35); }
 .lb h3 { margin: 0 0 4px; text-align: center; font-size: 24px; color: var(--gold); line-height: 1; display: flex; justify-content: center; align-items: baseline; gap: 10px; }

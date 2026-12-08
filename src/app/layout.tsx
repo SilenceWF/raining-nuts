@@ -4,6 +4,7 @@ import "@fontsource-variable/fredoka/index.css";
 import "@fontsource/comfortaa/500.css";
 import "@fontsource/comfortaa/700.css";
 import "./globals.css";
+import SkyTheme from "@/components/SkyTheme";
 
 export const metadata: Metadata = {
   title: "Dryfo Falling Nuts",
@@ -22,7 +23,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><SkyTheme />{children}</body>
     </html>
   );
 }
