@@ -1,0 +1,70 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Dict, Lang } from "@/game/i18n";
+import { FOODS, COAL_PENALTY, GOLDEN_MULT, POOL_SIZE } from "@/game/config";
+import { spriteDataUrl } from "@/game/sprites";
+import { Profile } from "@/lib/client";
+import Avatar from "./Avatar";
+
+const FLOAT = ["macadamia", "pistachio", "mango", "cashew", "fig", "almond"] as const;
+
+export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
+  profile: Profile; t: Dict; lang: Lang; onPlay: () => void; onBoard: () => void; onProfile: () => void;
+}) {
+  const [imgs, setImgs] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const m: Record<string, string> = {};
+    for (const f of FOODS) m[f.id] = spriteDataUrl(f.id);
+    m.gold = spriteDataUrl("almond", true);
+    setImgs(m);
+  }, []);
+  const sorted = [...FOODS].sort((a, b) => b.points - a.points);
+  const mult = String(GOLDEN_MULT).replace(".", lang === "el" ? "," : ".");
+  return (
+    <div className="screen">
+      <div className="tag">{t.partyTag}</div>
+      <h1 className="title display">{t.appTitle}</h1>
+      <div className="subtitle display">{t.appSub}</div>
+
+      <div className="floaters">
+        {FLOAT.map((id, i) => (
+          <img key={id} src={imgs[id]} alt="" style={{ left: `${4 + i * 17}%`, top: i % 2 ? 12 : 0, animationDelay: `${i * 0.4}s`, ["--r" as string]: `${i % 2 ? 10 : -10}deg` }} />
+        ))}
+      </div>
+
+      <div className="hero">
+        <Avatar src={profile.avatar} size={84} />
+        <div style={{ minWidth: 0 }}>
+          <div className="hello">{t.hello},</div>
+          <div className="nick display">{profile.nickname}</div>
+        </div>
+      </div>
+
+      <div className="menu">
+        <button className="btn big" onClick={onPlay}>▶ {t.play}</button>
+        <div className="row">
+          <button className="btn ghost" onClick={onBoard}>🏆 {t.leaderboard}</button>
+          <button className="btn ghost" onClick={onProfile}>📸 {t.editProfile}</button>
+        </div>
+      </div>
+
+      <div className="card rules">
+        <h3 className="display">{t.rulesTitle}</h3>
+        <ul>
+          <li><span>👆</span><span>{t.howTo}</span></li>
+          <li><img src={imgs.gold} alt="" /><span>{lang === "el" ? `Χρυσός καρπός: όλο το σκορ σου ×${mult}!` : `Golden nut: your whole score ×${mult}!`}</span></li>
+          <li><span style={{ fontSize: 26 }}>🔥</span><span>{lang === "el" ? `Φλεγόμενο κάρβουνο: απόφυγέ το ή χάνεις ${COAL_PENALTY} πόντους.` : `Flaming coal: dodge it or lose ${COAL_PENALTY} points.`}</span></li>
+          <li><span style={{ fontSize: 24 }}>⚖️</span><span>{lang === "el" ? `Όλοι παίζουν με την ίδια ακριβώς δεξαμενή ${POOL_SIZE} αντικειμένων – δίκαιο για όλους.` : `Everyone plays the exact same pool of ${POOL_SIZE} items – fair for all.`}</span></li>
+        </ul>
+        <div className="pts">
+          {sorted.map((f) => (
+            <div className="p" key={f.id}>
+              <img src={imgs[f.id]} alt="" />
+              <div><b>{f.points} {t.pts}</b>{f.name[lang]}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

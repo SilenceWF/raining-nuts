@@ -1,0 +1,108 @@
+// Leaderboard storage.
+//  • Production: Upstash Redis through its REST API (works on Vercel Edge/Node, no extra deps).
+//  • Local dev / no env vars: in-memory fallback (resets on restart – fine for testing).
+//
+// Data model
+//   ZSET  nc:lb        member = nickname key (lowercase)   score = score + tiny time-based tie-break
+//   HASH  nc:profiles  field  = nickname key               value = JSON {nick, avatar}
+
+export interface Entry { rank: number; nick: string; avatar: string | null; score: number; key: string }
+export interface SubmitResult {
+  place: number;          // place of the player's BEST score on the board
+  best: number;           // player's best score (after this submit)
+  personalBest: boolean;  // true if this run replaced the previous best
+  total: number;          // players on the board
+  top: Entry[];
+  storage: "redis" | "memory";
+}
+
+const LB = "nc:lb";
+const PROF = "nc:profiles";
+const TIE_BASE = 4e12;
+
+const composite = (score: number, ts: number) => score + (TIE_BASE - ts) / 1e13; // earlier = slightly higher
+const scoreOf = (c: number) => Math.floor(c);
+
+export const keyOf = (nick: string) => nick.normalize("NFKC").trim().toLowerCase();
+
+// ───────────────────────── Redis (Upstash REST) ─────────────────────────
+const URL_ = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+export const hasRedis = !!(URL_ && TOKEN);
+
+async function redis(cmds: (string | number)[][]): Promise<unknown[]> {
+  const res = await fetch(`${URL_}/pipeline`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify(cmds),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`redis ${res.status}`);
+  const out = (await res.json()) as { result?: unknown; error?: string }[];
+  return out.map((o) => {
+    if (o.error) throw new Error(o.error);
+    return o.result;
+  });
+}
+
+async function redisTop(n: number): Promise<Entry[]> {
+  const [flat] = (await redis([["ZRANGE", LB, 0, n - 1, "REV", "WITHSCORES"]])) as [string[]];
+  const keys: string[] = [], scores: number[] = [];
+  for (let i = 0; i < (flat?.length ?? 0); i += 2) { keys.push(flat[i]); scores.push(scoreOf(parseFloat(flat[i + 1]))); }
+  if (!keys.length) return [];
+  const [profs] = (await redis([["HMGET", PROF, ...keys]])) as [(string | null)[]];
+  return keys.map((k, i) => {
+    let p: { nick?: string; avatar?: string | null } = {};
+    try { p = JSON.parse(profs[i] ?? "{}"); } catch { /* ignore */ }
+    return { rank: i + 1, key: k, nick: p.nick ?? k, avatar: p.avatar ?? null, score: scores[i] };
+  });
+}
+
+async function redisSubmit(nick: string, avatar: string | null, score: number): Promise<SubmitResult> {
+  const key = keyOf(nick);
+  const [prevRaw] = (await redis([["ZSCORE", LB, key]])) as [string | null];
+  const prev = prevRaw == null ? null : scoreOf(parseFloat(prevRaw));
+  const personalBest = prev === null || score > prev;
+  const best = personalBest ? score : (prev as number);
+  const writes: (string | number)[][] = [["HSET", PROF, key, JSON.stringify({ nick, avatar })]];
+  if (personalBest) writes.push(["ZADD", LB, composite(score, Date.now()), key]);
+  await redis(writes);
+  const [higher, total] = (await redis([["ZCOUNT", LB, String(best + 1), "+inf"], ["ZCARD", LB]])) as [number, number];
+  return { place: higher + 1, best, personalBest, total, top: await redisTop(10), storage: "redis" };
+}
+
+// ───────────────────────── In-memory fallback ─────────────────────────
+interface Mem { players: Map<string, { nick: string; avatar: string | null; comp: number }> }
+const g = globalThis as unknown as { __ncMem?: Mem };
+const mem = (g.__ncMem ??= { players: new Map() });
+
+function memTop(n: number): Entry[] {
+  return [...mem.players.entries()]
+    .sort((a, b) => b[1].comp - a[1].comp)
+    .slice(0, n)
+    .map(([k, v], i) => ({ rank: i + 1, key: k, nick: v.nick, avatar: v.avatar, score: scoreOf(v.comp) }));
+}
+function memSubmit(nick: string, avatar: string | null, score: number): SubmitResult {
+  const key = keyOf(nick);
+  const cur = mem.players.get(key);
+  const prev = cur ? scoreOf(cur.comp) : null;
+  const personalBest = prev === null || score > prev;
+  if (personalBest) mem.players.set(key, { nick, avatar, comp: composite(score, Date.now()) });
+  else if (cur) mem.players.set(key, { ...cur, nick, avatar });
+  const best = personalBest ? score : (prev as number);
+  const higher = [...mem.players.values()].filter((p) => scoreOf(p.comp) > best).length;
+  return { place: higher + 1, best, personalBest, total: mem.players.size, top: memTop(10), storage: "memory" };
+}
+
+// ───────────────────────── public API ─────────────────────────
+export async function getTop(n = 10): Promise<{ top: Entry[]; total: number; storage: "redis" | "memory" }> {
+  if (hasRedis) {
+    const [top, [total]] = await Promise.all([redisTop(n), redis([["ZCARD", LB]])]);
+    return { top, total: Number(total) || 0, storage: "redis" };
+  }
+  return { top: memTop(n), total: mem.players.size, storage: "memory" };
+}
+
+export async function submitScore(nick: string, avatar: string | null, score: number): Promise<SubmitResult> {
+  return hasRedis ? redisSubmit(nick, avatar, score) : memSubmit(nick, avatar, score);
+}
