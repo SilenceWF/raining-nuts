@@ -15,6 +15,7 @@ export default function QrPage() {
   const [lang, setLang] = useState<Lang>("en");
   const [top, setTop] = useState<Entry[]>([]);
   const [total, setTotal] = useState(0);
+  const [persistent, setPersistent] = useState(true);
   const [state, setState] = useState<BoardState>("loading");
 
   useEffect(() => {
@@ -25,7 +26,7 @@ export default function QrPage() {
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
   const load = useCallback(async () => {
-    try { const d = await fetchBoard(); setTop(d.top); setTotal(d.total); setState("ok"); } catch { setState((s) => (s === "ok" ? s : "error")); }
+    try { const d = await fetchBoard(); setTop(d.top); setTotal(d.total); setPersistent(d.persistent !== false); setState("ok"); } catch { setState((s) => (s === "ok" ? s : "error")); }
   }, []);
   useEffect(() => { void load(); const id = setInterval(load, 8000); return () => clearInterval(id); }, [load]);
 
@@ -48,7 +49,7 @@ export default function QrPage() {
           <div className="qrhint">{t.qrHint}</div>
         </section>
         <section className="qrboard noprint">
-          <Leaderboard entries={top} total={total} state={state} t={t} onRetry={load} />
+          <Leaderboard entries={top} total={total} state={state} t={t} persistent={persistent} onRetry={load} />
         </section>
       </main>
     </>

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Dict, Lang } from "@/game/i18n";
-import { FOODS, COAL_PENALTY, GOLDEN_MULT, POOL_SIZE } from "@/game/config";
+import { FOODS, COAL_PENALTY, GOLDEN_MULT, POOL_SIZE, GOLDEN_COUNT, SNOW_STUN, COMBO_STEP, COMBO_INC, COMBO_MAX } from "@/game/config";
 import { spriteDataUrl } from "@/game/sprites";
 import { Profile } from "@/lib/client";
 import Avatar from "./Avatar";
@@ -21,7 +21,8 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
     setImgs(m);
   }, []);
   const sorted = [...FOODS].sort((a, b) => b.points - a.points);
-  const mult = String(GOLDEN_MULT).replace(".", lang === "el" ? "," : ".");
+  const num = (n: number) => String(n).replace(".", lang === "el" ? "," : ".");
+  const mult = num(GOLDEN_MULT);
   return (
     <div className="screen">
       <div className="tag">{t.partyTag}</div>
@@ -55,8 +56,10 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
         <h3 className="display">{t.rulesTitle}</h3>
         <ul>
           <li><span>👆</span><span>{t.howTo}</span></li>
-          <li><img src={imgs.gold} alt="" /><span>{lang === "el" ? `Χρυσός καρπός: όλο το σκορ σου ×${mult}!` : `Golden nut: your whole score ×${mult}!`}</span></li>
+          <li><img src={imgs.gold} alt="" /><span>{lang === "el" ? `Χρυσό αντικείμενο: όλο το σκορ σου ×${mult} (${GOLDEN_COUNT} ανά παιχνίδι)!` : `Golden item: your whole score ×${mult} (${GOLDEN_COUNT} per game)!`}</span></li>
           <li><span style={{ fontSize: 26 }}>🔥</span><span>{lang === "el" ? `Φλεγόμενο κάρβουνο: απόφυγέ το ή χάνεις ${COAL_PENALTY} πόντους.` : `Flaming coal: dodge it or lose ${COAL_PENALTY} points.`}</span></li>
+          <li><span style={{ fontSize: 26 }}>❄️</span><span>{lang === "el" ? `Χιονόμπαλα: παγώνει το καλάθι σου για ${num(SNOW_STUN)} δ – χωρίς απώλεια πόντων.` : `Snowball: freezes your basket for ${num(SNOW_STUN)} s – but costs no points.`}</span></li>
+          <li><span style={{ fontSize: 26 }}>✦</span><span>{lang === "el" ? `Combo: κάθε ${COMBO_STEP} συνεχόμενα πιασίματα +${num(COMBO_INC)} στον πολλαπλασιαστή (έως ×${num(COMBO_MAX)}). Κάρβουνα και χαμένα τον μηδενίζουν.` : `Combo: every ${COMBO_STEP} catches in a row adds +${num(COMBO_INC)} to your multiplier (max ×${num(COMBO_MAX)}). Coals and misses reset it.`}</span></li>
           <li><span style={{ fontSize: 24 }}>⚖️</span><span>{lang === "el" ? `Όλοι παίζουν με την ίδια ακριβώς δεξαμενή ${POOL_SIZE} αντικειμένων – δίκαιο για όλους.` : `Everyone plays the exact same pool of ${POOL_SIZE} items – fair for all.`}</span></li>
         </ul>
         <div className="pts">

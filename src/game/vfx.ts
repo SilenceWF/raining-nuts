@@ -10,7 +10,7 @@ export const FONT_BODY = `"Fredoka Variable", "Comfortaa", system-ui, sans-serif
 type Ctx = CanvasRenderingContext2D;
 
 export interface P {
-  kind: "spark" | "star" | "ember" | "smoke" | "flame" | "confetti" | "puff";
+  kind: "spark" | "star" | "ember" | "smoke" | "flame" | "confetti" | "puff" | "shard";
   x: number; y: number; vx: number; vy: number;
   life: number; max: number; size: number; rot: number; vr: number;
   color: string; grav: number; drag: number; grow: number;
@@ -64,6 +64,15 @@ export class Fx {
     for (let i = 0; i < 7; i++) {
       const l = rnd(0.8, 1.4);
       this.add({ kind: "smoke", x: x + rnd(-14, 14), y: y + rnd(-10, 10), vx: rnd(-40, 40), vy: rnd(-90, -30), life: l, max: l, size: rnd(14, 26), color: "#3a2a2a", grow: 40, drag: 0.8 });
+    }
+  }
+  /** ice shards flying out of a frozen basket */
+  shards(x: number, y: number, n: number, speed = 360) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = rnd(speed * 0.35, speed);
+      const l = rnd(0.5, 0.95);
+      this.add({ kind: "shard", x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 80, life: l, max: l, size: rnd(6, 13), rot: rnd(0, 6), vr: rnd(-8, 8), color: pick(["#ffffff", "#d6f1ff", "#9ad8ff", "#62b8f5"]), grav: 520, drag: 1.4 });
     }
   }
   confetti(x: number, y: number, n: number, colors: string[], spread = 520) {
@@ -178,6 +187,12 @@ export class Fx {
         }
         case "puff": {
           c.save(); c.globalAlpha = 0.85 * k; c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (1.3 - k * 0.5), 0, 7); c.fill(); c.restore(); break;
+        }
+        case "shard": {
+          c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.globalAlpha = Math.min(1, k * 1.8);
+          c.fillStyle = p.color; c.strokeStyle = "rgba(40,100,170,.8)"; c.lineWidth = 1.2;
+          const s = p.size;
+          c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.45, s * 0.7); c.lineTo(-s * 0.45, s * 0.5); c.closePath(); c.fill(); c.stroke(); c.restore(); break;
         }
         case "confetti": {
           c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.scale(1, Math.sin(p.life * 9 + p.rot));

@@ -1,12 +1,12 @@
 import {
-  FOODS, FoodId, WAVES, ITEMS_PER_WAVE, GOLDEN_COUNT, FALL_TIME_START, FALL_TIME_STEP,
-  SPAWN_GAP_START, SPAWN_GAP_STEP, LEAD_IN, W, FOOD_BY_ID,
+  FOODS, FoodId, WAVES, FOODS_PER_WAVE, GOLDEN_COUNT, FALL_TIME_START, FALL_TIME_STEP,
+  SPAWN_GAP_START, SPAWN_GAP_STEP, LEAD_IN, W, FOOD_BY_ID, COAL_COUNT, SNOW_COUNT,
 } from "./config";
 
 export interface PoolItem {
   index: number;
   wave: number;
-  kind: "food" | "coal";
+  kind: "food" | "coal" | "snow";
   food?: FoodId;
   golden: boolean;
   x: number;        // landing lane x (logical px)
@@ -46,13 +46,13 @@ const LANES = 7;
 export function buildPool(seed: number): PoolItem[] {
   const rnd = mulberry32(seed);
 
-  // 1. all 72 foods, sorted by value (rare/valuable first). Deterministic.
+  // 1. all 160 foods, sorted by value (rare/valuable first). Deterministic.
   const foods: FoodId[] = [];
   for (const f of FOODS) for (let i = 0; i < f.count; i++) foods.push(f.id);
   foods.sort((a, b) => FOOD_BY_ID[b].points - FOOD_BY_ID[a].points || a.localeCompare(b));
 
   // 2. snake-draft into waves so every wave holds about the same point budget.
-  const perWaveFoods = ITEMS_PER_WAVE - 1; // 9
+  const perWaveFoods = FOODS_PER_WAVE; // 20
   const waves: FoodId[][] = Array.from({ length: WAVES }, () => []);
   for (let c = 0; c < perWaveFoods; c++) {
     for (let k = 0; k < WAVES; k++) {
@@ -61,12 +61,14 @@ export function buildPool(seed: number): PoolItem[] {
     }
   }
 
-  // 3. goldens (5 % of 80 = 4). The golden multiplies the running score, so WHEN it lands matters:
-  //    to keep luck out of it, every player gets goldens in the very same waves (2, 4, 6, 8).
+  // 3. goldens (5 % of 160 = 8, exactly one per wave). A golden multiplies the running score, so WHEN
+  //    it lands matters: every player gets the golden in the very same waves (all of them).
   //    Only the slot inside the wave is random.
   const goldenWaves = new Set<number>();
   const blockSize = WAVES / GOLDEN_COUNT;
   for (let b = 0; b < GOLDEN_COUNT; b++) goldenWaves.add(b * blockSize + (blockSize - 1));
+  const coalsPerWave = COAL_COUNT / WAVES, snowPerWave = SNOW_COUNT / WAVES;
+  let prevLastHazard = false;
 
   // 4. build items, shuffle inside each wave, schedule spawns.
   const laneX = (l: number) => 48 + (l * (W - 96)) / (LANES - 1);
@@ -89,13 +91,20 @@ export function buildPool(seed: number): PoolItem[] {
     const sortedWave = waves[w]; // already value-sorted
     const goldenIdx = goldenWaves.has(w) ? Math.floor(sortedWave.length / 2) : -1;
     sortedWave.forEach((id, i) => list.push({ wave: w, kind: "food", food: id, golden: i === goldenIdx }));
-    list.push({ wave: w, kind: "coal", golden: false });
+    for (let k = 0; k < coalsPerWave; k++) list.push({ wave: w, kind: "coal", golden: false });
+    for (let k = 0; k < snowPerWave; k++) list.push({ wave: w, kind: "snow", golden: false });
 
+    // hazards (coals + snowballs) never fall back-to-back, and never open the game
+    const isH = (it: { kind: string }) => it.kind !== "food";
+    const okOrder = (o: typeof list) => {
+      if (w === 0 && (isH(o[0]) || isH(o[1]) || isH(o[2]))) return false;
+      if (prevLastHazard && isH(o[0])) return false;
+      for (let k = 1; k < o.length; k++) if (isH(o[k]) && isH(o[k - 1])) return false;
+      return true;
+    };
     let order = shuffle(list, rnd);
-    // never open the game with a coal
-    if (w === 0) {
-      while (order[0].kind === "coal" || order[1].kind === "coal") order = shuffle(list, rnd);
-    }
+    for (let tries = 0; tries < 500 && !okOrder(order); tries++) order = shuffle(list, rnd);
+    prevLastHazard = isH(order[order.length - 1]);
     const baseFall = FALL_TIME_START - FALL_TIME_STEP * w;
     const baseGap = SPAWN_GAP_START - SPAN(w);
     for (const it of order) {

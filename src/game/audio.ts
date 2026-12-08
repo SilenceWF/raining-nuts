@@ -246,6 +246,22 @@ export class AudioEngine {
     this.tone(311, t, 0.4, "square", 0.08, this.sfxBus, 233); // sour tritone-ish "womp"
     this.tone(220, t, 0.4, "square", 0.08, this.sfxBus, 165);
   }
+  /** snowball hit: glassy shatter + a cold downward shimmer */
+  freeze() {
+    if (!this.ok()) return; const t = this.T();
+    [96, 91, 88, 84, 79].forEach((m, i) => this.bell(midi(m), t + i * 0.045, 0.9, 0.16, this.sfxBus));
+    this.noise(t, 0.35, "highpass", 6000, 9500, 0.28, this.sfxBus, 3);
+    this.noise(t, 0.12, "bandpass", 2500, 900, 0.3, this.sfxBus, 4);
+    this.tone(140, t, 0.25, "sine", 0.4, this.sfxBus, 60);
+  }
+  thaw() { if (!this.ok()) return; const t = this.T(); this.noise(t, 0.16, "bandpass", 1500, 3500, 0.14, this.sfxBus, 3); this.tone(520, t, 0.14, "triangle", 0.1, this.sfxBus, 900); }
+  /** combo multiplier stepped up – the higher the level, the higher the chime */
+  comboUp(level: number) {
+    if (!this.ok()) return; const t = this.T();
+    const base = 79 + Math.min(12, level);
+    [0, 4, 7, 12].forEach((o, i) => this.bell(midi(base + o), t + i * 0.04, 0.6, 0.2, this.sfxBus));
+    this.noise(t, 0.12, "highpass", 5000, 9000, 0.08, this.sfxBus, 2);
+  }
   dodge() { if (!this.ok()) return; const t = this.T(); this.noise(t, 0.22, "bandpass", 2500, 500, 0.16, this.sfxBus, 2); }
   miss() { if (!this.ok()) return; const t = this.T(); this.tone(170, t, 0.12, "sine", 0.14, this.sfxBus, 80); }
   wave(final = false) {

@@ -1,7 +1,7 @@
 "use client";
-import type { Entry, SubmitResult } from "./server/store";
+import type { Entry, SubmitResult, ProfileInfo } from "./server/store";
 
-export type { Entry, SubmitResult };
+export type { Entry, SubmitResult, ProfileInfo };
 export interface Profile { nickname: string; avatar: string | null }
 
 const P_KEY = "nc.profile";
@@ -19,9 +19,17 @@ export function loadProfile(): Profile | null {
 }
 export function saveProfile(p: Profile) { try { localStorage.setItem(P_KEY, JSON.stringify(p)); } catch { /* ignore */ } }
 
-export async function fetchBoard(): Promise<{ top: Entry[]; total: number; storage: string }> {
+export async function fetchBoard(): Promise<{ top: Entry[]; total: number; storage: string; persistent: boolean }> {
   const r = await fetch("/api/leaderboard", { cache: "no-store" });
   if (!r.ok) throw new Error("board " + r.status);
+  return r.json();
+}
+
+/** Sync mode: returns the stored profile for a nickname, null when unknown; throws when the server is unreachable. */
+export async function lookupProfile(nick: string): Promise<ProfileInfo | null> {
+  const r = await fetch("/api/profile?nick=" + encodeURIComponent(nick), { cache: "no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error("profile " + r.status);
   return r.json();
 }
 

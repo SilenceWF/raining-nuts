@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Dict } from "@/game/i18n";
 import { NICK_MAX } from "@/game/config";
-import { loadImage, Profile, toAvatar } from "@/lib/client";
+import { loadImage, lookupProfile, Profile, ProfileInfo, toAvatar } from "@/lib/client";
 import Avatar from "./Avatar";
 
 export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: { initial: Profile | null; t: Dict; onSave: (p: Profile) => void; onBack?: () => void; onClick: () => void }) {
@@ -15,6 +15,12 @@ export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  // sync mode: an existing player picks up their profile on a new phone
+  const [mode, setMode] = useState<"new" | "sync">("new");
+  const [syncNick, setSyncNick] = useState("");
+  const [found, setFound] = useState<ProfileInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [syncErr, setSyncErr] = useState("");
 
   const stop = () => { stream.current?.getTracks().forEach((tr) => tr.stop()); stream.current = null; setLive(false); };
   useEffect(() => stop, []);
@@ -45,9 +51,50 @@ export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: {
     stop(); onClick(); onSave({ nickname: n, avatar });
   };
 
+  const search = async () => {
+    const n = syncNick.replace(/\s+/g, " ").trim().slice(0, NICK_MAX);
+    if (!n) { setSyncErr(t.nickRequired); return; }
+    onClick(); setBusy(true); setSyncErr(""); setFound(null);
+    try {
+      const p = await lookupProfile(n);
+      if (!p) setSyncErr(t.syncNotFound); else setFound(p);
+    } catch { setSyncErr(t.syncOffline); }
+    setBusy(false);
+  };
+  const continueAs = () => { if (!found) return; onClick(); onSave({ nickname: found.nick, avatar: found.avatar }); };
+  const switchMode = (m: "new" | "sync") => { if (m === mode) return; onClick(); stop(); setMode(m); };
+
   return (
     <div className="screen profile">
       {onBack && <div className="topbar" style={{ width: "100%" }}><button className="btn ghost small" onClick={() => { stop(); onClick(); onBack(); }}>← {t.back}</button></div>}
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={mode === "new"} className={mode === "new" ? "on" : ""} onClick={() => switchMode("new")}>{t.newPlayer}</button>
+        <button role="tab" aria-selected={mode === "sync"} className={mode === "sync" ? "on" : ""} onClick={() => switchMode("sync")}>{t.syncTab}</button>
+      </div>
+      {mode === "sync" ? (
+        <div className="syncbox">
+          <h2 className="display">{t.syncTitle}</h2>
+          <p>{t.syncSub}</p>
+          <div className="field">
+            <label htmlFor="snick">{t.nickname}</label>
+            <input id="snick" value={syncNick} maxLength={NICK_MAX} placeholder={t.nicknamePh} autoComplete="off" autoCapitalize="words"
+              onChange={(e) => { setSyncNick(e.target.value); setSyncErr(""); setFound(null); }} onKeyDown={(e) => e.key === "Enter" && search()} />
+          </div>
+          {found && (
+            <div className="found">
+              <Avatar src={found.avatar} size={56} />
+              <div style={{ minWidth: 0 }}>
+                <div className="fn">{found.nick}</div>
+                <small>{t.syncFound}{found.best != null ? ` · ${t.syncBest}: ${found.best}${found.place ? ` · #${found.place}` : ""}` : ""}</small>
+              </div>
+            </div>
+          )}
+          <div className="err">{syncErr}</div>
+          {found
+            ? <button className="btn gold big" onClick={continueAs}>{t.syncBtn}</button>
+            : <button className="btn green big" disabled={busy} onClick={search}>{busy ? t.loading : "🔎 " + t.syncTab}</button>}
+        </div>
+      ) : (<>
       <h2 className="display">{t.welcomeTitle}</h2>
       <p>{t.welcomeSub}</p>
       <div className="selfie">
@@ -64,7 +111,7 @@ export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: {
             <button className="btn ghost small" onClick={() => { onClick(); file.current?.click(); }}>🖼 {t.upload}</button>
           </>
         )}
-        <input ref={file} type="file" accept="image/*" capture="user" hidden onChange={onFile} />
+        <input ref={file} type="file" accept="image/*" hidden onChange={onFile} />
       </div>
       {denied && <div className="err">{t.cameraDenied}</div>}
       <div className="field">
@@ -74,6 +121,7 @@ export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: {
       </div>
       <div className="err">{err}</div>
       <button className="btn gold big" style={{ maxWidth: 360 }} onClick={save}>{t.save}</button>
+      </>)}
     </div>
   );
 }

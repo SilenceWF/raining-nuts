@@ -7,6 +7,7 @@
 //   HASH  nc:profiles  field  = nickname key               value = JSON {nick, avatar}
 
 export interface Entry { rank: number; nick: string; avatar: string | null; score: number; key: string }
+export interface ProfileInfo { nick: string; avatar: string | null; best: number | null; place: number | null }
 export interface SubmitResult {
   place: number;          // place of the player's BEST score on the board
   best: number;           // player's best score (after this submit)
@@ -14,6 +15,7 @@ export interface SubmitResult {
   total: number;          // players on the board
   top: Entry[];
   storage: "redis" | "memory";
+  persistent: boolean;    // false → scores live in server memory only and WILL be lost
 }
 
 const LB = "nc:lb";
@@ -29,6 +31,8 @@ export const keyOf = (nick: string) => nick.normalize("NFKC").trim().toLowerCase
 const URL_ = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
 const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
 export const hasRedis = !!(URL_ && TOKEN);
+/** On Vercel the in-memory fallback is wiped on every cold start / per instance, so it is NOT permanent. */
+export const persistent = hasRedis;
 
 async function redis(cmds: (string | number)[][]): Promise<unknown[]> {
   const res = await fetch(`${URL_}/pipeline`, {
@@ -68,7 +72,7 @@ async function redisSubmit(nick: string, avatar: string | null, score: number): 
   if (personalBest) writes.push(["ZADD", LB, composite(score, Date.now()), key]);
   await redis(writes);
   const [higher, total] = (await redis([["ZCOUNT", LB, String(best + 1), "+inf"], ["ZCARD", LB]])) as [number, number];
-  return { place: higher + 1, best, personalBest, total, top: await redisTop(10), storage: "redis" };
+  return { place: higher + 1, best, personalBest, total, top: await redisTop(10), storage: "redis", persistent: true };
 }
 
 // ───────────────────────── In-memory fallback ─────────────────────────
@@ -91,18 +95,40 @@ function memSubmit(nick: string, avatar: string | null, score: number): SubmitRe
   else if (cur) mem.players.set(key, { ...cur, nick, avatar });
   const best = personalBest ? score : (prev as number);
   const higher = [...mem.players.values()].filter((p) => scoreOf(p.comp) > best).length;
-  return { place: higher + 1, best, personalBest, total: mem.players.size, top: memTop(10), storage: "memory" };
+  return { place: higher + 1, best, personalBest, total: mem.players.size, top: memTop(10), storage: "memory", persistent: false };
+}
+
+async function redisProfile(nick: string): Promise<ProfileInfo | null> {
+  const key = keyOf(nick);
+  const [raw, sc] = (await redis([["HGET", PROF, key], ["ZSCORE", LB, key]])) as [string | null, string | null];
+  if (!raw && sc == null) return null;
+  let p: { nick?: string; avatar?: string | null } = {};
+  try { p = JSON.parse(raw ?? "{}"); } catch { /* ignore */ }
+  const best = sc == null ? null : scoreOf(parseFloat(sc));
+  let place: number | null = null;
+  if (best !== null) { const [higher] = (await redis([["ZCOUNT", LB, String(best + 1), "+inf"]])) as [number]; place = higher + 1; }
+  return { nick: p.nick ?? nick, avatar: p.avatar ?? null, best, place };
+}
+function memProfile(nick: string): ProfileInfo | null {
+  const cur = mem.players.get(keyOf(nick));
+  if (!cur) return null;
+  const best = scoreOf(cur.comp);
+  return { nick: cur.nick, avatar: cur.avatar, best, place: [...mem.players.values()].filter((p) => scoreOf(p.comp) > best).length + 1 };
 }
 
 // ───────────────────────── public API ─────────────────────────
-export async function getTop(n = 10): Promise<{ top: Entry[]; total: number; storage: "redis" | "memory" }> {
+export async function getTop(n = 10): Promise<{ top: Entry[]; total: number; storage: "redis" | "memory"; persistent: boolean }> {
   if (hasRedis) {
     const [top, [total]] = await Promise.all([redisTop(n), redis([["ZCARD", LB]])]);
-    return { top, total: Number(total) || 0, storage: "redis" };
+    return { top, total: Number(total) || 0, storage: "redis", persistent: true };
   }
-  return { top: memTop(n), total: mem.players.size, storage: "memory" };
+  return { top: memTop(n), total: mem.players.size, storage: "memory", persistent: false };
 }
 
 export async function submitScore(nick: string, avatar: string | null, score: number): Promise<SubmitResult> {
   return hasRedis ? redisSubmit(nick, avatar, score) : memSubmit(nick, avatar, score);
+}
+
+export async function getProfile(nick: string): Promise<ProfileInfo | null> {
+  return hasRedis ? redisProfile(nick) : memProfile(nick);
 }

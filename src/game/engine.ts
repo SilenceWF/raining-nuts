@@ -1,6 +1,6 @@
 import {
   W, H, BASKET_Y, BASKET_HALF_W, BASKET_MAX_SPEED, STUN_TIME, STUN_SPEED_FACTOR, COAL_PENALTY, GOLDEN_MULT,
-  POOL_SIZE, ITEMS_PER_WAVE, WAVES, FOOD_BY_ID, FoodId,
+  POOL_SIZE, TOTAL_ITEMS, ITEMS_PER_WAVE, WAVES, FOOD_BY_ID, FoodId, SNOW_STUN, COMBO_STEP, COMBO_MAX, comboMult,
 } from "./config";
 import { buildPool, PoolItem } from "./pool";
 import { getSprites, SpriteSet, SPRITE_LOGICAL } from "./sprites";
@@ -22,7 +22,7 @@ if (typeof window !== "undefined" && !CanvasRenderingContext2D.prototype.roundRe
 
 export interface RunResult {
   score: number; caught: number; goldens: number; coalsHit: number; coalsDodged: number;
-  missed: number; bestStreak: number; seed: number;
+  missed: number; bestStreak: number; snowHit: number; seed: number;
 }
 
 export interface GameOpts {
@@ -63,12 +63,13 @@ export class Game {
   shown = 0;
   scorePulse = 0; scoreColor = "#ffd23a";
   streak = 0;
-  stats = { caught: 0, goldens: 0, coalsHit: 0, coalsDodged: 0, missed: 0, bestStreak: 0 };
+  foodsDone = 0;         // foods resolved (caught or fallen) – drives "items left"
+  stats = { caught: 0, goldens: 0, coalsHit: 0, coalsDodged: 0, missed: 0, bestStreak: 0, snowHit: 0 };
 
   // basket
   bx = W / 2; bvx = 0; target = W / 2;
   squash = 0; squashV = 0; lean = 0;
-  stun = 0; hits = 0; blink = 0;
+  stun = 0; ice = 0; iceMax = SNOW_STUN; hits = 0; blink = 0;
 
   fx = new Fx();
   scene = new Scene();
@@ -76,6 +77,7 @@ export class Game {
   banner: { text: string; t: number } | null = null;
   endT = 0;
   freeze = 0;
+  comboFlash = 0;
   time = 0;
   private acc = 0;
   private last = 0;
@@ -178,6 +180,7 @@ export class Game {
     this.shown += (this.score - this.shown) * Math.min(1, dt * 10);
     if (Math.abs(this.score - this.shown) < 0.5) this.shown = this.score;
     this.scorePulse = Math.max(0, this.scorePulse - dt * 4);
+    this.comboFlash = Math.max(0, this.comboFlash - dt * 3);
     if (this.banner) { this.banner.t += dt; if (this.banner.t > 1.7) this.banner = null; }
 
     if (this.state === "countdown") {
@@ -197,9 +200,9 @@ export class Game {
 
     if (this.state === "playing") {
       this.gt += dt;
-      while (this.spawnIdx < POOL_SIZE && this.pool[this.spawnIdx].spawnAt <= this.gt) this.spawn(this.pool[this.spawnIdx++]);
+      while (this.spawnIdx < TOTAL_ITEMS && this.pool[this.spawnIdx].spawnAt <= this.gt) this.spawn(this.pool[this.spawnIdx++]);
       this.updateFallers(dt);
-      if (this.spawnIdx >= POOL_SIZE && this.resolved >= POOL_SIZE) this.finish();
+      if (this.spawnIdx >= TOTAL_ITEMS && this.resolved >= TOTAL_ITEMS) this.finish();
     } else {
       this.updateFallers(dt);
       this.endT += dt;
@@ -215,7 +218,7 @@ export class Game {
   }
 
   private result(): RunResult {
-    return { score: Math.round(this.score), caught: this.stats.caught, goldens: this.stats.goldens, coalsHit: this.stats.coalsHit, coalsDodged: this.stats.coalsDodged, missed: this.stats.missed, bestStreak: this.stats.bestStreak, seed: this.seed };
+    return { score: Math.round(this.score), caught: this.stats.caught, goldens: this.stats.goldens, coalsHit: this.stats.coalsHit, coalsDodged: this.stats.coalsDodged, missed: this.stats.missed, bestStreak: this.stats.bestStreak, snowHit: this.stats.snowHit, seed: this.seed };
   }
 
   private finish() {
@@ -234,9 +237,13 @@ export class Game {
     const R = this.keys.has("arrowright") || this.keys.has("d");
     if (L !== R) { target = this.bx + (R ? 600 : -600); this.target = Math.max(BASKET_HALF_W, Math.min(W - BASKET_HALF_W, target)); target = this.target; }
     this.stun = Math.max(0, this.stun - dt);
-    const maxV = BASKET_MAX_SPEED * (this.stun > 0 ? STUN_SPEED_FACTOR : 1);
+    if (this.ice > 0) {
+      this.ice = Math.max(0, this.ice - dt);
+      if (this.ice === 0 && this.state === "playing") this.thawFx();
+    }
+    const maxV = this.ice > 0 ? 0 : BASKET_MAX_SPEED * (this.stun > 0 ? STUN_SPEED_FACTOR : 1);
     const want = Math.max(-maxV, Math.min(maxV, (target - this.bx) * 16));
-    this.bvx += (want - this.bvx) * Math.min(1, dt * 24);
+    this.bvx += (want - this.bvx) * Math.min(1, dt * (this.ice > 0 ? 60 : 24));
     this.bx = Math.max(BASKET_HALF_W, Math.min(W - BASKET_HALF_W, this.bx + this.bvx * dt));
     this.lean += ((this.bvx / BASKET_MAX_SPEED) * 0.16 - this.lean) * Math.min(1, dt * 12);
     // squash spring
@@ -282,6 +289,10 @@ export class Game {
     if (f.item.golden) {
       f.trail = 0.045;
       this.fx.add({ kind: "star", x: f.x + (Math.random() - 0.5) * 40, y: f.y + (Math.random() - 0.5) * 40, vx: (Math.random() - 0.5) * 30, vy: 20, life: 0.5, max: 0.5, size: 6 + Math.random() * 5, rot: Math.random() * 6, vr: 4, color: Math.random() < 0.5 ? "#fff3a0" : "#ffc01f" });
+    } else if (f.item.kind === "snow") {
+      f.trail = 0.05;
+      this.fx.add({ kind: "puff", x: f.x + (Math.random() - 0.5) * 26, y: f.y - 8, vx: (Math.random() - 0.5) * 30, vy: -20, life: 0.45, max: 0.45, size: 4 + Math.random() * 4, color: "#e6f6ff", grav: 40, drag: 1.5 });
+      if (Math.random() < 0.35) this.fx.add({ kind: "star", x: f.x + (Math.random() - 0.5) * 40, y: f.y + (Math.random() - 0.5) * 30, vx: 0, vy: 20, life: 0.5, max: 0.5, size: 4 + Math.random() * 4, rot: Math.random() * 6, vr: 3, color: "#aee4ff" });
     } else if (f.item.kind === "coal") {
       f.trail = 0.03;
       this.fx.add({ kind: "flame", x: f.x + (Math.random() - 0.5) * 20, y: f.y - 16, vx: (Math.random() - 0.5) * 36, vy: -50, life: 0.4, max: 0.4, size: 11 + Math.random() * 6 });
@@ -289,9 +300,32 @@ export class Game {
     }
   }
 
+  private thawFx() {
+    this.fx.shards(this.bx, BASKET_Y - 10, 18, 300);
+    this.fx.ring(this.bx, BASKET_Y, 100, "#ffffff", 0.3, 5);
+    this.o.audio.thaw();
+  }
+
   private onCatch(f: Faller) {
     const it = f.item;
     f.state = "caught"; f.age = 0; this.resolved++;
+    if (it.kind !== "snow" && it.kind !== "coal") this.foodsDone++;
+    if (it.kind === "snow") {
+      this.stats.snowHit++;
+      this.ice = SNOW_STUN; this.iceMax = SNOW_STUN; this.bvx = 0;
+      this.fallers.splice(this.fallers.indexOf(f), 1);
+      const x = this.bx, y = BASKET_Y;
+      this.fx.shards(x, y + 10, 30);
+      this.fx.sparks(x, y, 14, ["#ffffff", "#bfe9ff", "#7fd0ff"], 300);
+      this.fx.ring(x, y, 150, "#9ad8ff", 0.5, 12); this.fx.ring(x, y, 90, "#ffffff", 0.35, 6);
+      this.fx.pop(this.t.frozen, W / 2, 300, 84, "#ffffff", "#5ec8ff", { time: 0.95, vy: -10, rot: -0.08 });
+      this.fx.pop("0", x, y - 50, 52, "#e6f6ff", "#5ec8ff", { vy: -50 });
+      this.fx.flash = 0.35; this.fx.flashColor = "#cfeeff"; this.fx.vignette = 0.7; this.fx.vignetteColor = "rgba(70,160,255,.9)"; this.fx.shake = 8;
+      this.fx.speed = 0.2; this.fx.speedColor = "#bfe9ff";
+      this.freeze = 0.05; this.squashV = -8;
+      this.o.audio.freeze();
+      return;
+    }
     if (it.kind === "coal") {
       this.stats.coalsHit++; this.hits++; this.streak = 0;
       const lost = Math.min(COAL_PENALTY, this.score);
@@ -314,7 +348,10 @@ export class Game {
     // food
     const def = FOOD_BY_ID[it.food!];
     this.stats.caught++; this.streak++; this.stats.bestStreak = Math.max(this.stats.bestStreak, this.streak);
-    this.score += def.points;
+    const mult = comboMult(this.streak);
+    const gain = Math.round(def.points * mult);
+    this.score += gain;
+    const stepUp = this.streak % COMBO_STEP === 0 && this.streak / COMBO_STEP <= (COMBO_MAX - 1) / 0.1 + 1e-9;
     const x = this.bx, y = BASKET_Y;
     this.squashV = 9 + def.points / 10;
     this.scorePulse = 1; this.scoreColor = "#ffd23a";
@@ -322,7 +359,7 @@ export class Game {
       this.stats.goldens++;
       const before = this.score;
       this.score = Math.round(this.score * GOLDEN_MULT);
-      this.fx.pop(`+${def.points}`, x - 40, y - 30, 50, "#fff", "#ffd23a", { vy: -60 });
+      this.fx.pop(`+${gain}`, x - 40, y - 30, 50, "#fff", "#ffd23a", { vy: -60 });
       this.fx.pop(`×${String(GOLDEN_MULT).replace(".", this.t.langName === "EL" ? "," : ".")}`, x + 10, y - 90, 96, "#fffbd0", "#ffb000", { delay: 0.12, time: 1.3, vy: -50 });
       this.fx.pop(`${this.t.golden}`, W / 2, 280, 92, "#fff9c0", "#ff9a00", { time: 1.3, vy: -10, rot: -0.07 });
       this.fx.ray(x, y, "rgba(255,214,70,1)", 1.0, 800);
@@ -337,22 +374,32 @@ export class Game {
     } else {
       const tier = def.points >= 40 ? 3 : def.points >= 25 ? 2 : def.points >= 15 ? 1 : 0;
       const cols = [["#ffffff", "#bfe6ff"], ["#fff6b0", "#ffd23a"], ["#ffe0a0", "#ff9a1f"], ["#ffc4f0", "#ff4fa8"]][tier];
-      this.fx.pop(`+${def.points}`, x + (Math.random() - 0.5) * 30, y - 40, 44 + tier * 8, cols[0], cols[1]);
+      this.fx.pop(`+${gain}`, x + (Math.random() - 0.5) * 30, y - 40, 44 + tier * 8, cols[0], cols[1]);
       this.fx.sparks(x + (Math.random() - 0.5) * 40, y - 6, 8 + tier * 4, def.kind === "nut" ? ["#ffd23a", "#ffb347", "#fff3a0"] : ["#ff8fd0", "#ffb347", "#ffe27a"], 220 + tier * 40);
       this.fx.ring(x, y - 4, 60 + tier * 16, tier >= 2 ? "#ffd23a" : "#ffffff", 0.35, 5 + tier);
       if (tier >= 2) { this.fx.shake = 4 + tier * 2; this.fx.speed = 0.12; this.fx.speedColor = "#fff"; }
       if (tier === 3) this.fx.sparks(x, y, 10, XMAS, 360);
       this.o.audio.catchFood(def.points, this.streak);
     }
-    if (this.streak > 0 && this.streak % 6 === 0) {
-      this.fx.pop(`${this.streak} ✦`, this.bx, y - 120, 46, "#d8f6ff", "#5ec8ff", { time: 0.9 });
+    if (stepUp) {
+      const m = comboMult(this.streak);
+      const label = `${this.t.combo} ×${m.toFixed(1).replace(".", this.t.langName === "EL" ? "," : ".")}`;
+      this.comboFlash = 1;
+      this.fx.pop(label, this.bx, y - 125, 54, "#d8f6ff", "#3fb6ff", { time: 1, vy: -40 });
+      this.fx.ring(this.bx, y - 10, 110 + this.streak * 2, "#7fd0ff", 0.45, 8);
+      this.fx.sparks(this.bx, y - 20, 10 + Math.min(14, this.streak / 2), ["#ffffff", "#9ad8ff", "#ffd23a"], 300);
+      this.o.audio.comboUp(this.streak / COMBO_STEP);
     }
   }
 
   private onGround(f: Faller) {
     f.state = "missed"; f.age = 0; f.y = MISS_Y; this.resolved++;
+    if (f.item.kind === "food") this.foodsDone++;
     this.fx.puff(f.x, GROUND_Y - 2, 8);
-    if (f.item.kind === "coal") {
+    if (f.item.kind === "snow") {
+      this.fx.shards(f.x, GROUND_Y - 10, 6, 200);
+      this.o.audio.dodge();
+    } else if (f.item.kind === "coal") {
       this.stats.coalsDodged++;
       this.fx.embers(f.x, GROUND_Y - 8, 6, 140);
       this.o.audio.dodge();
@@ -390,7 +437,7 @@ export class Game {
       const isCaught = f.state === "caught";
       if (isCaught !== caughtLayer) continue;
       const it = f.item;
-      const sp = it.kind === "coal" ? this.sprites.coal : (it.golden ? this.sprites.golden : this.sprites.food)[it.food!];
+      const sp = it.kind === "coal" ? this.sprites.coal : it.kind === "snow" ? this.sprites.snow : (it.golden ? this.sprites.golden : this.sprites.food)[it.food!];
       c.save();
       c.translate(f.x, f.y);
       if (f.state === "missed") {
@@ -416,6 +463,12 @@ export class Game {
             c.drawImage(this.sprites.star, -s, -s, s * 2, s * 2); c.restore();
           }
           c.restore();
+        } else if (it.kind === "snow") {
+          const p = 0.7 + 0.3 * Math.sin(this.time * 8 + f.x);
+          c.save(); c.globalCompositeOperation = "lighter";
+          const g = c.createRadialGradient(0, 0, 4, 0, 0, 56);
+          g.addColorStop(0, `rgba(170,225,255,${0.6 * p})`); g.addColorStop(0.5, `rgba(90,170,255,${0.25 * p})`); g.addColorStop(1, "rgba(60,140,255,0)");
+          c.fillStyle = g; c.beginPath(); c.arc(0, 0, 56, 0, 7); c.fill(); c.restore();
         } else if (it.kind === "coal") {
           const p = 0.7 + 0.3 * Math.sin(this.time * 14 + f.x);
           c.save(); c.globalCompositeOperation = "lighter";
@@ -424,8 +477,8 @@ export class Game {
           c.fillStyle = g; c.beginPath(); c.arc(0, -6, 58, 0, 7); c.fill(); c.restore();
         }
       }
-      c.rotate(f.rot * (it.kind === "coal" ? 0.5 : 1));
-      const S = SPRITE_LOGICAL * (it.kind === "coal" ? 1.02 : 1);
+      c.rotate(f.rot * (it.kind === "coal" || it.kind === "snow" ? 0.5 : 1));
+      const S = SPRITE_LOGICAL * (it.kind === "coal" || it.kind === "snow" ? 1.02 : 1);
       c.drawImage(sp, -S / 2, -S / 2, S, S);
       if (it.golden && f.state === "fall") {
         // moving shine band
@@ -489,6 +542,26 @@ export class Game {
     this.drawBasket(c, bx, y);
     c.restore();
 
+    // ice block
+    if (this.ice > 0) {
+      const k = this.ice / this.iceMax;
+      const a = Math.min(1, k * 4);
+      c.save(); c.globalAlpha = a;
+      const x0 = bx - 66, y0 = 636, w = 132, h = 142;
+      const g = c.createLinearGradient(x0, y0, x0 + w, y0 + h);
+      g.addColorStop(0, "rgba(235,250,255,.78)"); g.addColorStop(0.5, "rgba(150,210,255,.55)"); g.addColorStop(1, "rgba(90,170,245,.6)");
+      c.fillStyle = g; c.beginPath(); c.roundRect(x0, y0, w, h, 22); c.fill();
+      c.strokeStyle = "rgba(255,255,255,.95)"; c.lineWidth = 4; c.stroke();
+      c.strokeStyle = "rgba(60,130,210,.7)"; c.lineWidth = 2; c.beginPath(); c.roundRect(x0 + 5, y0 + 5, w - 10, h - 10, 18); c.stroke();
+      c.strokeStyle = "rgba(255,255,255,.8)"; c.lineWidth = 3; c.lineCap = "round";
+      c.beginPath(); c.moveTo(x0 + 16, y0 + 30); c.lineTo(x0 + 16, y0 + 70); c.moveTo(x0 + 24, y0 + 18); c.lineTo(x0 + 48, y0 + 18); c.stroke();
+      // cracks grow as it melts
+      c.strokeStyle = "rgba(255,255,255,.9)"; c.lineWidth = 2;
+      const cr = 1 - k;
+      if (cr > 0.25) { c.beginPath(); c.moveTo(bx - 30, y0 + 20); c.lineTo(bx - 10, y0 + 60); c.lineTo(bx - 28, y0 + 96); c.stroke(); }
+      if (cr > 0.55) { c.beginPath(); c.moveTo(bx + 34, y0 + 30); c.lineTo(bx + 14, y0 + 78); c.lineTo(bx + 32, y0 + 120); c.stroke(); }
+      c.restore();
+    }
     // stun stars
     if (this.stun > 0) {
       for (let i = 0; i < 3; i++) {
@@ -583,8 +656,8 @@ export class Game {
     c.fillStyle = g; c.fillText(String(sc), 0, 0); c.restore();
     // pool
     c.textAlign = "right";
-    c.font = `700 12px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.85)"; c.fillText(t.pool, W - 22, 46);
-    const left = Math.max(0, POOL_SIZE - this.resolved);
+    c.font = `700 12px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.85)"; c.fillText(t.itemsLeft, W - 22, 46);
+    const left = Math.max(0, POOL_SIZE - this.foodsDone);
     c.font = `44px ${FONT_DISPLAY}`; c.strokeStyle = "#2a0a24"; c.lineWidth = 8; c.lineJoin = "round";
     c.strokeText(String(left), W - 20, 92); c.fillStyle = "#fff"; c.fillText(String(left), W - 20, 92);
     const wd = c.measureText(String(left)).width;
@@ -592,7 +665,7 @@ export class Game {
     // progress bar
     const bx = 20, by = 108, bw = W - 40, bh = 10;
     c.fillStyle = "rgba(10,15,50,.55)"; c.beginPath(); c.roundRect(bx, by, bw, bh, 5); c.fill();
-    const prog = Math.min(1, this.resolved / POOL_SIZE);
+    const prog = Math.min(1, this.resolved / TOTAL_ITEMS);
     if (prog > 0) {
       c.save(); c.beginPath(); c.roundRect(bx, by, bw * prog, bh, 5); c.clip();
       for (let x = bx - 20 + ((this.time * 20) % 20); x < bx + bw; x += 20) {
@@ -604,9 +677,30 @@ export class Game {
     c.fillStyle = "rgba(255,255,255,.5)";
     for (let i = 1; i < WAVES; i++) c.fillRect(bx + (bw * i) / WAVES - 0.5, by, 1, bh);
     // wave label
-    const wv = Math.min(WAVES, Math.floor(Math.min(this.spawnIdx, POOL_SIZE - 1) / ITEMS_PER_WAVE) + 1);
+    const wv = Math.min(WAVES, Math.floor(Math.min(this.spawnIdx, TOTAL_ITEMS - 1) / ITEMS_PER_WAVE) + 1);
     c.textAlign = "center"; c.font = `700 11px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.8)";
     c.fillText(`${t.wave} ${wv}/${WAVES}`, W / 2, 46);
+    // combo chip: multiplier + 3 pips that fill up towards the next +0.1
+    const mult = comboMult(this.streak);
+    const hot = this.streak >= COMBO_STEP;
+    const cx0 = 22, cy0 = 154;
+    c.textAlign = "left";
+    c.save(); c.translate(cx0, cy0); const cp = 1 + this.comboFlash * 0.35; c.scale(cp, cp);
+    const lbl = `×${mult.toFixed(1)}`;
+    c.font = `30px ${FONT_DISPLAY}`; c.lineJoin = "round"; c.miterLimit = 2;
+    c.strokeStyle = "#0b1b3a"; c.lineWidth = 6; c.strokeText(lbl, 0, 0);
+    c.fillStyle = hot ? (mult >= COMBO_MAX ? "#ffd23a" : "#9fe0ff") : "rgba(255,255,255,.6)"; c.fillText(lbl, 0, 0);
+    c.restore();
+    c.font = `700 10px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.75)"; c.fillText(t.combo.toUpperCase(), cx0 + 58, cy0 - 14);
+    const into = mult >= COMBO_MAX ? COMBO_STEP : this.streak % COMBO_STEP;
+    for (let i = 0; i < COMBO_STEP; i++) {
+      c.fillStyle = i < into ? (mult >= COMBO_MAX ? "#ffd23a" : "#7fd0ff") : "rgba(255,255,255,.22)";
+      c.beginPath(); c.arc(cx0 + 64 + i * 15, cy0 - 3, 5, 0, 7); c.fill();
+    }
+    if (this.ice > 0) {
+      c.textAlign = "center"; c.font = `22px ${FONT_DISPLAY}`; c.fillStyle = "#bfe9ff"; c.strokeStyle = "#0b1b3a"; c.lineWidth = 5;
+      c.strokeText(`❄ ${this.ice.toFixed(1)}`, W / 2, 152); c.fillText(`❄ ${this.ice.toFixed(1)}`, W / 2, 152);
+    }
     c.restore();
   }
 
@@ -659,6 +753,6 @@ export class Game {
 
   // helper for the UI: food id list currently in flight (tests)
   debugState() {
-    return { state: this.state, gt: this.gt, score: this.score, stats: { ...this.stats }, hits: this.hits, bx: this.bx, resolved: this.resolved, fallers: this.fallers.filter((f) => f.state === "fall").map((f) => ({ x: f.x, y: f.y, kind: f.item.kind, food: f.item.food as FoodId | undefined, golden: f.item.golden })) };
+    return { state: this.state, gt: this.gt, score: this.score, stats: { ...this.stats }, hits: this.hits, bx: this.bx, resolved: this.resolved, streak: this.streak, ice: this.ice, foodsLeft: POOL_SIZE - this.foodsDone, fallers: this.fallers.filter((f) => f.state === "fall").map((f) => ({ x: f.x, y: f.y, kind: f.item.kind, food: f.item.food as FoodId | undefined, golden: f.item.golden })) };
   }
 }

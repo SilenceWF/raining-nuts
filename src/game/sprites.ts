@@ -265,6 +265,7 @@ export type SpriteSet = {
   food: Record<FoodId, HTMLCanvasElement>;
   golden: Record<FoodId, HTMLCanvasElement>;
   coal: HTMLCanvasElement;
+  snow: HTMLCanvasElement;
   star: HTMLCanvasElement;
 };
 
@@ -304,6 +305,29 @@ function drawCoal(c: Ctx) {
   shine(c, -14, -16, 8, 3, -0.7, 0.18);
 }
 
+function drawSnow(c: Ctx) {
+  // a chunky icy snowball: white core, blue rim, a snowflake so it never reads as a nut
+  c.beginPath(); c.arc(0, 0, 36, 0, Math.PI * 2);
+  c.fillStyle = rad(c, 0, 0, 4, 42, [[0, "#ffffff"], [0.55, "#dff3ff"], [1, "#7fc4f2"]], -10, -12);
+  c.fill();
+  stroke(c, "#2b5f9e", 3.2);
+  c.save();
+  c.strokeStyle = "#5aa6e6"; c.lineWidth = 3; c.lineCap = "round";
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    c.beginPath(); c.moveTo(ca * 5, sa * 5); c.lineTo(ca * 21, sa * 21); c.stroke();
+    for (const k of [-1, 1]) {
+      c.beginPath(); c.moveTo(ca * 14, sa * 14);
+      c.lineTo(Math.cos(a + k * 0.7) * 20, Math.sin(a + k * 0.7) * 20); c.stroke();
+    }
+  }
+  c.restore();
+  c.fillStyle = "rgba(255,255,255,.9)";
+  for (const [x, y, r] of [[-22, 14, 3], [24, -14, 2.6], [10, 26, 2.2]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+  shine(c, -16, -20, 9, 3.5, -0.7, 0.55);
+}
+
 function drawStar(c: Ctx) {
   c.translate(0, 0);
   c.fillStyle = "#fff";
@@ -340,7 +364,8 @@ export function getSprites(): SpriteSet {
   });
   const [cc, cx] = mk(); cx.translate(SPRITE_PX / 2, SPRITE_PX / 2); cx.scale(scale, scale); drawCoal(cx);
   const [sv, sx] = mk(); sx.translate(SPRITE_PX / 2, SPRITE_PX / 2); sx.scale(scale, scale); drawStar(sx);
-  cache = { food, golden, coal: cc, star: sv };
+  const [nv, nx] = mk(); nx.translate(SPRITE_PX / 2, SPRITE_PX / 2); nx.scale(scale, scale); drawSnow(nx);
+  cache = { food, golden, coal: cc, snow: nv, star: sv };
   return cache;
 }
 

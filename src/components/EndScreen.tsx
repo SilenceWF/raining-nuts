@@ -6,6 +6,7 @@ import type { RunResult } from "@/game/engine";
 import { Entry, keyOf, postScore, Profile, queuePending, SubmitResult } from "@/lib/client";
 import Leaderboard, { BoardState } from "./Leaderboard";
 import Fireworks from "./Fireworks";
+import { HomeIcon } from "./Icons";
 
 export default function EndScreen({ profile, result, t, audio, onAgain, onHome }: {
   profile: Profile; result: RunResult; t: Dict; audio: AudioEngine; onAgain: () => void; onHome: () => void;
@@ -64,10 +65,12 @@ export default function EndScreen({ profile, result, t, audio, onAgain, onHome }
             <span className="chip">🥜 {t.caught}: {result.caught}</span>
             {result.goldens > 0 && <span className="chip">⭐ {t.goldens}: {result.goldens}</span>}
             {result.coalsHit > 0 && <span className="chip">🔥 {t.coalsHit}: {result.coalsHit}</span>}
+            {result.snowHit > 0 && <span className="chip">❄ {t.snowHit}: {result.snowHit}</span>}
+            {result.bestStreak >= 3 && <span className="chip">✦ {t.bestCombo}: {result.bestStreak}</span>}
           </div>
           <div className="actions">
             <button className="btn big" style={{ fontSize: 28, padding: "12px 22px", width: "auto" }} onClick={onAgain}>↻ {t.playAgain}</button>
-            <button className="btn ghost" onClick={onHome}>⌂</button>
+            <button className="btn ghost homebtn" aria-label={t.home} onClick={onHome}><HomeIcon /></button>
           </div>
         </div>
         <div className="bottom">
