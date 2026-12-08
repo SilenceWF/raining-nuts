@@ -170,3 +170,29 @@ html[lang="el"] .display, html[lang="el"] .btn { font-weight: 700; letter-spacin
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* ── QR code: modal, poster page, print ── */
+.qrcard { background: #fff; border-radius: 22px; padding: 10px; box-shadow: 0 10px 34px rgba(0, 0, 10, 0.5), 0 0 0 4px var(--gold); width: min(72vw, 300px); aspect-ratio: 1; }
+.qrcard svg { display: block; width: 100%; height: 100%; }
+.qrurl { font-weight: 700; font-size: 17px; letter-spacing: 0.3px; color: #fff; text-shadow: 0 2px 0 #2a0a24; word-break: break-all; text-align: center; user-select: text; -webkit-user-select: text; }
+.modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 18px; background: rgba(4, 6, 28, 0.78); backdrop-filter: blur(6px); animation: screenIn 0.25s both; }
+.modalbox { display: flex; flex-direction: column; align-items: center; gap: 14px; background: var(--glass); border: 2px solid var(--glass-b); border-radius: 26px; padding: 20px 22px; max-width: 360px; width: 100%; }
+.qrpage { position: fixed; inset: 0; z-index: 3; overflow: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 28px 48px; padding: 56px 24px 24px; }
+.qrmain { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.qrmain .title { font-size: clamp(44px, 9vw, 96px); }
+.qrmain .scan { font-size: clamp(26px, 4vw, 44px); color: #fff; text-shadow: 0 3px 0 #2a0a24; }
+.qrbig { width: min(78vw, 56vh, 540px); }
+.qrmain .qrurl { font-size: clamp(16px, 2.4vw, 28px); }
+.qrhint { opacity: 0.8; font-size: 15px; }
+.qrboard { width: min(92vw, 440px); height: min(86vh, 640px); display: flex; }
+.qrboard .lb { flex: 1; }
+@media (max-width: 900px) { .qrboard { display: none; } }
+@media print {
+  html, body { background: #fff !important; color: #000; }
+  .bg, .snow, .noprint, .qrboard { display: none !important; }
+  .qrpage { position: static; display: block; padding: 0; }
+  .qrmain .tag { background: none; color: #444; }
+  .qrmain .title { background: none; -webkit-text-fill-color: #a50f26; color: #a50f26; filter: none; animation: none; transform: none; }
+  .qrmain .scan, .qrurl { color: #000; text-shadow: none; }
+  .qrcard { box-shadow: none; border: 3px solid #000; }
+}

@@ -59,6 +59,10 @@ const dict = {
     langName: "EN",
     totalPlayers: "players",
     partyTag: "Anniversary Party ✦ Year's Eve",
+    scanToPlay: "Scan to play!",
+    invite: "Invite friends",
+    close: "Close",
+    qrHint: "Point your phone camera at the code",
   },
   el: {
     appTitle: "Dryfo Falling Nuts",
@@ -118,6 +122,10 @@ const dict = {
     langName: "EL",
     totalPlayers: "παίκτες",
     partyTag: "Πάρτι Επετείου ✦ Year's Eve",
+    scanToPlay: "Σκάναρε και παίξε!",
+    invite: "Κάλεσε φίλους",
+    close: "Κλείσιμο",
+    qrHint: "Στόχευσε την κάμερα του κινητού στον κωδικό",
   },
 } as const;
 

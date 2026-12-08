@@ -21,6 +21,13 @@ npm run test:pool    # proves every player gets an identical, fair pool
 Without step 2 the app still works but scores live in a serverless instance's memory and will vanish – don't skip it on the night.
 To reset the board before the party: Upstash console → delete keys `nc:lb` and `nc:profiles`.
 
+## QR code for the guests
+* Open **`https://<your-domain>/qr`** on the venue TV / projector (or print it – the print view is just title + QR).
+  It also shows the live top 10 next to the code on wide screens.
+* Inside the game, **Home → "Invite friends · QR"** shows the same code, so guests can let friends scan their phone.
+* The code always points at the address the page was opened from – open `/qr` on your **production domain**, not a preview URL.
+* Test it once with a real phone camera before the party.
+
 ## The rules (all in `src/game/config.ts`)
 | | |
 |---|---|

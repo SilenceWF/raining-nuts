@@ -5,6 +5,7 @@ import { FOODS, COAL_PENALTY, GOLDEN_MULT, POOL_SIZE } from "@/game/config";
 import { spriteDataUrl } from "@/game/sprites";
 import { Profile } from "@/lib/client";
 import Avatar from "./Avatar";
+import QrModal from "./QrModal";
 
 const FLOAT = ["macadamia", "pistachio", "mango", "cashew", "fig", "almond"] as const;
 
@@ -12,6 +13,7 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
   profile: Profile; t: Dict; lang: Lang; onPlay: () => void; onBoard: () => void; onProfile: () => void;
 }) {
   const [imgs, setImgs] = useState<Record<string, string>>({});
+  const [qr, setQr] = useState(false);
   useEffect(() => {
     const m: Record<string, string> = {};
     for (const f of FOODS) m[f.id] = spriteDataUrl(f.id);
@@ -46,6 +48,7 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
           <button className="btn ghost" onClick={onBoard}>🏆 {t.leaderboard}</button>
           <button className="btn ghost" onClick={onProfile}>📸 {t.editProfile}</button>
         </div>
+        <button className="btn ghost" onClick={() => setQr(true)}>📱 {t.invite} · QR</button>
       </div>
 
       <div className="card rules">
@@ -65,6 +68,7 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
           ))}
         </div>
       </div>
+      {qr && <QrModal t={t} onClose={() => setQr(false)} />}
     </div>
   );
 }
