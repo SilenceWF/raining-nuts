@@ -22,3 +22,13 @@ export function HomeIcon() {
     </svg>
   );
 }
+
+/** Share: tray with an arrow leaving it. */
+export function ShareIcon() {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" stroke="#fff" strokeWidth="4.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M24 31V6" /><path d="M14 15 24 5l10 10" />
+      <path d="M13 22H9v18h30V22h-4" />
+    </svg>
+  );
+}

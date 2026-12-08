@@ -65,6 +65,27 @@ Sky, sun/moon, hills, trees and snow ground change with the player's local time 
 blends; clouds by day, stars + aurora at night). Snow, string lights and the Christmas look are on at every hour.
 Preview any hour by adding `?time=14.5` (or `?time=22`) to the URL. Code: `src/game/daytime.ts`.
 
+## Admin dashboard (`/admin`)
+
+User: **`ThisIsNuts`**. The **first person to open `/admin` chooses the password** – do it right after the first deploy. After that setup is locked.
+
+- Turn the **prize line** on/off (shown on the home screen only while ON) and edit its EN / EL text.
+- See stats, search / remove players, reset the whole board (type `RESET`), change the password.
+- Password is stored as a scrypt hash in Redis (`nc:admin`); session cookie is httpOnly, 12 h. 10 failed logins in 5 min lock login for a few minutes.
+- Forgot the password? Delete the `nc:admin` key in Upstash – the next visitor can set a new one.
+- Settings and password are only permanent when Upstash Redis is connected.
+
+## Winners screen for the TV (`/tv`)
+
+Fullscreen live scoreboard for the venue screen: podium with Santa hats, a spotlight that cycles through the top players, live top-10, QR code and the prize line (when enabled). Refreshes every few seconds; scales to any screen size.
+
+## Extras
+
+- **Share card** – the end screen has a share button that renders a 1080×1920 story image (selfie, score, place) and opens the phone's share sheet (falls back to a download).
+- **Santa hats** on the top-3 podium faces.
+- **Combo flames** – gold flames from the basket at a 15-streak, blue flames at 30, plus MAX COMBO pop at ×2.
+- Wave banner sits high on the screen so it never covers the falling items.
+
 ## Controls
 Touch: drag anywhere · Mouse: move · Keyboard: ← → / A D · Esc: pause.
 

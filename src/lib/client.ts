@@ -33,6 +33,16 @@ export async function lookupProfile(nick: string): Promise<ProfileInfo | null> {
   return r.json();
 }
 
+export interface PrizeSetting { enabled: boolean; en: string; el: string }
+/** Event settings set in the admin dashboard (prize line on/off + text). Never throws. */
+export async function fetchPrize(): Promise<PrizeSetting | null> {
+  try {
+    const r = await fetch("/api/settings", { cache: "no-store" });
+    if (!r.ok) return null;
+    return ((await r.json()) as { prize?: PrizeSetting }).prize ?? null;
+  } catch { return null; }
+}
+
 export async function postScore(p: Profile, score: number): Promise<SubmitResult> {
   const r = await fetch("/api/score", {
     method: "POST",

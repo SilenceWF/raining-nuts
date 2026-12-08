@@ -10,7 +10,7 @@ export const FONT_BODY = `"Fredoka Variable", "Comfortaa", system-ui, sans-serif
 type Ctx = CanvasRenderingContext2D;
 
 export interface P {
-  kind: "spark" | "star" | "ember" | "smoke" | "flame" | "confetti" | "puff" | "shard";
+  kind: "spark" | "star" | "ember" | "smoke" | "flame" | "confetti" | "puff" | "shard" | "cfire";
   x: number; y: number; vx: number; vy: number;
   life: number; max: number; size: number; rot: number; vr: number;
   color: string; grav: number; drag: number; grow: number;
@@ -187,6 +187,16 @@ export class Fx {
         }
         case "puff": {
           c.save(); c.globalAlpha = 0.85 * k; c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (1.3 - k * 0.5), 0, 7); c.fill(); c.restore(); break;
+        }
+        case "cfire": {
+          // combo fire: gold (x1.5+) or blue-white (x2.0 max), additive but kept faint so it never blows out
+          const blue = p.color === "blue";
+          c.save(); c.globalCompositeOperation = "lighter";
+          const r = p.size * (0.35 + k * 0.75);
+          const g = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+          if (blue) { g.addColorStop(0, `rgba(235,250,255,${0.85 * k})`); g.addColorStop(0.4, `rgba(90,200,255,${0.55 * k})`); g.addColorStop(1, "rgba(40,90,255,0)"); }
+          else { g.addColorStop(0, `rgba(255,246,190,${0.85 * k})`); g.addColorStop(0.4, `rgba(255,170,40,${0.5 * k})`); g.addColorStop(1, "rgba(255,70,20,0)"); }
+          c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.fill(); c.restore(); break;
         }
         case "shard": {
           c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.globalAlpha = Math.min(1, k * 1.8);

@@ -76,9 +76,10 @@ async function redisSubmit(nick: string, avatar: string | null, score: number): 
 }
 
 // ───────────────────────── In-memory fallback ─────────────────────────
-interface Mem { players: Map<string, { nick: string; avatar: string | null; comp: number }> }
+interface Mem { players: Map<string, { nick: string; avatar: string | null; comp: number }>; kv?: Map<string, Record<string, string>>; fails?: { n: number; until: number } }
 const g = globalThis as unknown as { __ncMem?: Mem };
-const mem = (g.__ncMem ??= { players: new Map() });
+const mem: Mem = (g.__ncMem ??= { players: new Map() });
+mem.kv ??= new Map();
 
 function memTop(n: number): Entry[] {
   return [...mem.players.entries()]
@@ -131,4 +132,46 @@ export async function submitScore(nick: string, avatar: string | null, score: nu
 
 export async function getProfile(nick: string): Promise<ProfileInfo | null> {
   return hasRedis ? redisProfile(nick) : memProfile(nick);
+}
+
+// ───────────────────────── admin helpers ─────────────────────────
+// Small hashes used for admin credentials (nc:admin) and event settings (nc:settings).
+export async function hgetall(name: string): Promise<Record<string, string>> {
+  if (!hasRedis) return { ...(mem.kv!.get(name) ?? {}) };
+  const [flat] = (await redis([["HGETALL", name]])) as [string[] | null];
+  const out: Record<string, string> = {};
+  for (let i = 0; i < (flat?.length ?? 0); i += 2) out[flat![i]] = flat![i + 1];
+  return out;
+}
+export async function hset(name: string, obj: Record<string, string>) {
+  if (!hasRedis) { mem.kv!.set(name, { ...(mem.kv!.get(name) ?? {}), ...obj }); return; }
+  await redis([["HSET", name, ...Object.entries(obj).flat()]]);
+}
+export async function removePlayer(key: string) {
+  if (!hasRedis) { mem.players.delete(key); return; }
+  await redis([["ZREM", LB, key], ["HDEL", PROF, key]]);
+}
+/** wipe every score + profile (the admin account and settings are kept) */
+export async function resetBoard() {
+  if (!hasRedis) { mem.players.clear(); return; }
+  await redis([["DEL", LB], ["DEL", PROF]]);
+}
+/** login brute-force guard: returns the number of failures in the current 5-minute window */
+export async function bumpFail(): Promise<number> {
+  if (!hasRedis) {
+    const now = Date.now(), f = mem.fails;
+    mem.fails = !f || f.until < now ? { n: 1, until: now + 300_000 } : { n: f.n + 1, until: f.until };
+    return mem.fails.n;
+  }
+  const [n] = (await redis([["INCR", "nc:admin:fails"], ["EXPIRE", "nc:admin:fails", 300]])) as [number];
+  return Number(n);
+}
+export async function failCount(): Promise<number> {
+  if (!hasRedis) { const f = mem.fails; return f && f.until > Date.now() ? f.n : 0; }
+  const [n] = (await redis([["GET", "nc:admin:fails"]])) as [string | null];
+  return Number(n) || 0;
+}
+export async function clearFails() {
+  if (!hasRedis) { mem.fails = undefined; return; }
+  await redis([["DEL", "nc:admin:fails"]]);
 }

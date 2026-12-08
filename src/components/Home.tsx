@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Dict, Lang } from "@/game/i18n";
 import { FOODS, COAL_PENALTY, GOLDEN_MULT, POOL_SIZE, GOLDEN_COUNT, SNOW_STUN, COMBO_STEP, COMBO_INC, COMBO_MAX } from "@/game/config";
 import { spriteDataUrl } from "@/game/sprites";
-import { Profile } from "@/lib/client";
+import { fetchPrize, PrizeSetting, Profile } from "@/lib/client";
 import Avatar from "./Avatar";
 import QrModal from "./QrModal";
 
@@ -14,6 +14,8 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
 }) {
   const [imgs, setImgs] = useState<Record<string, string>>({});
   const [qr, setQr] = useState(false);
+  const [prize, setPrize] = useState<PrizeSetting | null>(null);
+  useEffect(() => { let on = true; fetchPrize().then((p) => on && setPrize(p)); return () => { on = false; }; }, []);
   useEffect(() => {
     const m: Record<string, string> = {};
     for (const f of FOODS) m[f.id] = spriteDataUrl(f.id);
@@ -42,6 +44,10 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
           <div className="nick display">{profile.nickname}</div>
         </div>
       </div>
+
+      {prize?.enabled && (lang === "el" ? prize.el : prize.en) && (
+        <div className="prize" role="note"><span className="gift">🎁</span><b>{lang === "el" ? prize.el : prize.en}</b></div>
+      )}
 
       <div className="menu">
         <button className="btn big" onClick={onPlay}>▶ {t.play}</button>

@@ -2,13 +2,15 @@
 import type { Entry } from "@/lib/client";
 import type { Dict } from "@/game/i18n";
 import Trophy from "./Trophy";
+import SantaHat from "./SantaHat";
 
 export type BoardState = "loading" | "ok" | "error";
 
-function Face({ e, cls }: { e: Entry | null; cls?: string }) {
-  return e?.avatar
+export function Face({ e, cls, hat }: { e: Entry | null; cls?: string; hat?: boolean }) {
+  const face = e?.avatar
     ? <img className={`av ${cls ?? ""}`} src={e.avatar} alt="" draggable={false} />
     : <span className={`av ${cls ?? ""}`}>{e ? e.nick.slice(0, 1).toUpperCase() : "?"}</span>;
+  return hat && e ? <span className="avwrap">{face}<SantaHat /></span> : face;
 }
 
 export default function Leaderboard({ entries, total, state, myKey, t, onRetry, offlineNote, persistent = true }: {
@@ -30,7 +32,7 @@ export default function Leaderboard({ entries, total, state, myKey, t, onRetry, 
             <div key={i} className={`pod p${place} ${me ? "me" : ""} ${e ? "" : "vacant"} ${loading ? "skel" : ""}`}>
               {place === 1 && <div className="rays" />}
               <Trophy place={place} size={place === 1 ? 46 : 36} />
-              <Face e={e} cls="pav" />
+              <Face e={e} cls="pav" hat />
               <div className="pn">{e ? e.nick : "—"}</div>
               <div className="ps display">{e ? e.score : ""}</div>
               <div className="base"><b className="display">{place}</b></div>

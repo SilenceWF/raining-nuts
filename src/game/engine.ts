@@ -89,6 +89,8 @@ export class Game {
   private dragBase = 0; private dragStart = 0; private dragging = false;
   private ended = false;
   private smokeT = 0;
+  private flameT = 0;
+  comboTier = 0;         // 0 none · 1 gold flames (x1.5+) · 2 blue flames (x2.0 max)
   private cdTick = -1;
   private cleanup: (() => void)[] = [];
   private t: ReturnType<typeof tr>;
@@ -210,11 +212,41 @@ export class Game {
       if (this.endT > 2.1 && !this.ended) { this.ended = true; this.state = "done"; this.o.onEnd(this.result()); }
     }
 
+    this.comboFlames(dt);
+
     // smoke from the damaged basket
     if (this.hits >= 2 && !this.fx.reduced) {
       this.smokeT -= dt;
       if (this.smokeT <= 0) { this.smokeT = 0.18; this.fx.add({ kind: "smoke", x: this.bx + (Math.random() - 0.5) * 70, y: BASKET_Y + 2, vy: -50, vx: (Math.random() - 0.5) * 20, life: 1, max: 1, size: 8, color: "#3a2a2a", grow: 18 }); }
     }
+  }
+
+  /** Flames licking out of the basket while a big combo is alive. */
+  private comboFlames(dt: number) {
+    const max = COMBO_STEP * 10, mid = COMBO_STEP * 5;
+    this.comboTier = this.state === "playing" ? (this.streak >= max ? 2 : this.streak >= mid ? 1 : 0) : 0;
+    if (!this.comboTier || this.fx.reduced) return;
+    this.flameT -= dt;
+    if (this.flameT > 0) return;
+    const hot = this.comboTier === 2;
+    this.flameT = hot ? 0.016 : 0.045;
+    for (let i = 0; i < (hot ? 2 : 1); i++) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      this.fx.add({
+        kind: "cfire", color: hot ? "blue" : "gold",
+        x: this.bx + side * (20 + Math.random() * 38), y: BASKET_Y - 2 + Math.random() * 6,
+        vx: this.bvx * 0.12 + (Math.random() - 0.5) * 26, vy: -(hot ? 150 : 100) - Math.random() * (hot ? 130 : 80),
+        life: hot ? 0.55 : 0.4, max: hot ? 0.55 : 0.4, size: hot ? 15 + Math.random() * 10 : 10 + Math.random() * 6, drag: 0.6,
+      });
+    }
+    if (hot && Math.random() < 0.2) this.fx.add({ kind: "star", x: this.bx + (Math.random() - 0.5) * 90, y: BASKET_Y - 10, vx: (Math.random() - 0.5) * 80, vy: -140 - Math.random() * 90, life: 0.55, max: 0.55, size: 5 + Math.random() * 4, rot: Math.random() * 6, vr: 5, color: "#bfeaff" });
+  }
+
+  /** a big combo going out: puff of smoke where the flames were */
+  private lostCombo() {
+    if (this.streak < COMBO_STEP * 5) return;
+    this.fx.puff(this.bx, BASKET_Y - 6, 12);
+    this.fx.pop(this.t.comboLost, this.bx, BASKET_Y - 150, 34, "#e2ecf8", "#8da6c8", { time: 0.9, vy: -30 });
   }
 
   private result(): RunResult {
@@ -327,7 +359,7 @@ export class Game {
       return;
     }
     if (it.kind === "coal") {
-      this.stats.coalsHit++; this.hits++; this.streak = 0;
+      this.stats.coalsHit++; this.hits++; this.lostCombo(); this.streak = 0;
       const lost = Math.min(COAL_PENALTY, this.score);
       this.score -= lost;
       this.stun = STUN_TIME; this.blink = STUN_TIME;
@@ -389,6 +421,11 @@ export class Game {
       this.fx.ring(this.bx, y - 10, 110 + this.streak * 2, "#7fd0ff", 0.45, 8);
       this.fx.sparks(this.bx, y - 20, 10 + Math.min(14, this.streak / 2), ["#ffffff", "#9ad8ff", "#ffd23a"], 300);
       this.o.audio.comboUp(this.streak / COMBO_STEP);
+      if (this.streak === COMBO_STEP * 10) {
+        this.fx.pop(this.t.maxCombo, W / 2, 262, 66, "#ffffff", "#5ec8ff", { time: 1.4, vy: -8, rot: -0.06 });
+        this.fx.ring(this.bx, BASKET_Y, 260, "#7fd0ff", 0.7, 14); this.fx.sparks(this.bx, BASKET_Y, 30, ["#ffffff", "#7fd0ff", "#ffd23a"], 420);
+        this.fx.flash = 0.35; this.fx.flashColor = "#cfeeff"; this.fx.speed = 0.4; this.fx.speedColor = "#9ad8ff";
+      }
     }
   }
 
@@ -404,7 +441,7 @@ export class Game {
       this.fx.embers(f.x, GROUND_Y - 8, 6, 140);
       this.o.audio.dodge();
     } else {
-      this.stats.missed++; this.streak = 0;
+      this.stats.missed++; this.lostCombo(); this.streak = 0;
       this.o.audio.miss();
     }
   }
@@ -541,6 +578,13 @@ export class Game {
 
     this.drawBasket(c, bx, y);
     c.restore();
+    if (this.comboTier) {
+      const hot = this.comboTier === 2, p = 0.75 + 0.25 * Math.sin(this.time * 16);
+      c.save(); c.globalCompositeOperation = "lighter";
+      const g = c.createRadialGradient(bx, y + 10, 8, bx, y + 10, hot ? 110 : 80);
+      g.addColorStop(0, hot ? `rgba(120,210,255,${0.45 * p})` : `rgba(255,190,60,${0.32 * p})`); g.addColorStop(1, "rgba(0,0,0,0)");
+      c.fillStyle = g; c.beginPath(); c.arc(bx, y + 10, hot ? 110 : 80, 0, 7); c.fill(); c.restore();
+    }
 
     // ice block
     if (this.ice > 0) {
@@ -692,7 +736,7 @@ export class Game {
     c.strokeStyle = "#0b1b3a"; c.lineWidth = 6; c.strokeText(lbl, 0, 0);
     c.fillStyle = hot ? (mult >= COMBO_MAX ? "#ffd23a" : "#9fe0ff") : "rgba(255,255,255,.6)"; c.fillText(lbl, 0, 0);
     c.restore();
-    c.font = `700 10px ${FONT_BODY}`; c.lineWidth = 3; c.strokeStyle = "rgba(10,20,60,.75)"; c.strokeText(t.combo.toUpperCase(), cx0 + 58, cy0 - 14); c.fillStyle = "#fff"; c.fillText(t.combo.toUpperCase(), cx0 + 58, cy0 - 14);
+    c.font = `700 10px ${FONT_BODY}`; c.lineWidth = 3; c.strokeStyle = "rgba(10,20,60,.75)"; const cl = (mult >= COMBO_MAX ? "🔥 " : "") + t.combo.toUpperCase(); c.strokeText(cl, cx0 + 58, cy0 - 14); c.fillStyle = mult >= COMBO_MAX ? "#ffe27a" : "#fff"; c.fillText(cl, cx0 + 58, cy0 - 14);
     const into = mult >= COMBO_MAX ? COMBO_STEP : this.streak % COMBO_STEP;
     for (let i = 0; i < COMBO_STEP; i++) {
       c.fillStyle = i < into ? (mult >= COMBO_MAX ? "#ffd23a" : "#7fd0ff") : "rgba(255,255,255,.22)";
@@ -729,16 +773,17 @@ export class Game {
       const x = inK < 1 ? (-W * (1 - easeOutBack(inK))) : outK * W * 1.1;
       c.save(); c.translate(x, 0);
       // candy ribbon
-      const y = 340;
-      c.save(); c.rotate(-0.04); c.translate(0, 0);
-      c.fillStyle = "#c01a2e"; c.fillRect(-20, y - 40, W + 40, 80);
-      c.save(); c.beginPath(); c.rect(-20, y - 40, W + 40, 80); c.clip();
+      // sits just under the HUD, high above the action, so it never hides the falling nuts
+      const y = 214;
+      c.save(); c.globalAlpha = 0.92; c.rotate(-0.03);
+      c.fillStyle = "#c01a2e"; c.fillRect(-20, y - 30, W + 40, 60);
+      c.save(); c.beginPath(); c.rect(-20, y - 30, W + 40, 60); c.clip();
       c.fillStyle = "rgba(255,255,255,.14)";
-      for (let i = -10; i < 30; i++) { c.beginPath(); c.moveTo(i * 40, y - 40); c.lineTo(i * 40 + 20, y - 40); c.lineTo(i * 40 - 10, y + 40); c.lineTo(i * 40 - 30, y + 40); c.fill(); }
+      for (let i = -10; i < 30; i++) { c.beginPath(); c.moveTo(i * 40, y - 30); c.lineTo(i * 40 + 20, y - 30); c.lineTo(i * 40 - 10, y + 30); c.lineTo(i * 40 - 30, y + 30); c.fill(); }
       c.restore();
-      c.fillStyle = "#ffd23a"; c.fillRect(-20, y - 44, W + 40, 5); c.fillRect(-20, y + 39, W + 40, 5);
+      c.fillStyle = "#ffd23a"; c.fillRect(-20, y - 34, W + 40, 4); c.fillRect(-20, y + 30, W + 40, 4);
       c.restore();
-      bigText(c, this.banner.text, W / 2, y, 70, "#ffffff", "#ffe9a8", -0.04);
+      bigText(c, this.banner.text, W / 2, y, 52, "#ffffff", "#ffe9a8", -0.03);
       c.restore();
     }
     if (this.state === "ending" || this.state === "done") {
