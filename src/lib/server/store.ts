@@ -7,12 +7,13 @@
 //   ZSET  nc:lb            overall qualifying board  member = nickname key (lowercase)  score = score + tiny time tie-break
 //   ZSET  nc:lb:nuts|fruits  the same scores, split per team
 //   ZSET  nc:final         final board (finalists only)
-//   HASH  nc:profiles      field = nickname key   value = JSON {nick, avatar, group}
+//   HASH  nc:profiles      field = nickname key   value = JSON {nick, avatar, group, pin?:{s,h}}  (pin = salted hash, never sent to clients)
 //   HASH  nc:finalists     field = nickname key   value = team
 //   HASH  nc:att           field = "q:<key>" | "f:<key>"   value = runs played in that phase
 //   HASH  nc:settings / nc:admin   see competition.ts / admin.ts
 
 import type { Group } from "@/game/config";
+import type { PinHash } from "./pin";
 
 export interface Entry { rank: number; nick: string; avatar: string | null; score: number; key: string; group: Group | null }
 
@@ -119,13 +120,14 @@ export async function hset(name: string, obj: Record<string, string>) {
   if (f.length) await run(["HSET", name, ...f]);
 }
 
-export interface Profile { nick: string; avatar: string | null; group: Group | null }
+export interface Profile { nick: string; avatar: string | null; group: Group | null; pin?: PinHash }
 export function parseProfile(raw: string | null | undefined, fallbackNick: string): Profile {
-  let p: { nick?: string; avatar?: string | null; group?: string } = {};
+  let p: { nick?: string; avatar?: string | null; group?: string; pin?: { s?: unknown; h?: unknown } } = {};
   try { p = JSON.parse(raw ?? "{}"); } catch { /* ignore */ }
-  return { nick: p.nick ?? fallbackNick, avatar: p.avatar ?? null, group: p.group === "nuts" || p.group === "fruits" ? p.group : null };
+  const pin = p.pin && typeof p.pin.s === "string" && typeof p.pin.h === "string" ? { s: p.pin.s, h: p.pin.h } : undefined;
+  return { nick: p.nick ?? fallbackNick, avatar: p.avatar ?? null, group: p.group === "nuts" || p.group === "fruits" ? p.group : null, ...(pin ? { pin } : {}) };
 }
-export const stringifyProfile = (p: Profile) => JSON.stringify({ nick: p.nick, avatar: p.avatar, group: p.group });
+export const stringifyProfile = (p: Profile) => JSON.stringify({ nick: p.nick, avatar: p.avatar, group: p.group, ...(p.pin ? { pin: p.pin } : {}) });
 
 export async function getProf(key: string): Promise<Profile | null> {
   const raw = await run<string | null>(["HGET", K.PROF, key]);

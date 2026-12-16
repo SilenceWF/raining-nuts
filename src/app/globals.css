@@ -435,3 +435,20 @@ html.modal-open .screen, html.modal-open .qrpage { overflow: hidden !important; 
 .plist .sc.fin { color: #9be7ff; }
 .plist .runs { font-size: 12px; opacity: 0.75; min-width: 26px; text-align: right; }
 .admin .teamlist { border: 0; }
+
+/* ── player PIN ── */
+.pinbig { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 26px; border-radius: 20px; background: rgba(5, 10, 45, 0.75); border: 3px solid var(--gold); box-shadow: 0 0 28px rgba(255, 210, 58, 0.35); }
+.pinbig small { font-weight: 700; opacity: 0.85; font-size: 16px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinbig b { font-family: var(--display); font-size: 64px; line-height: 1; letter-spacing: 6px; color: var(--gold); text-shadow: 0 4px 0 #6e0a18; }
+.pinhint { margin: 0; font-size: 14px; opacity: 0.85; text-align: center; }
+.pincard { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 18px; background: var(--glass); border: 2px solid var(--glass-b); text-align: left; }
+.pinhead { font-weight: 700; font-size: 15px; }
+.pinrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pinval { font-family: var(--display); font-size: 30px; letter-spacing: 4px; color: var(--gold); min-width: 108px; }
+.pinok { color: #8df0b0; font-weight: 600; font-size: 14px; }
+.field input.pininput, input.pininput { width: 100%; max-width: 150px; text-align: center; letter-spacing: 8px; font-size: 24px; padding: 10px 12px; }
+.pincard .pininput { margin: 0; border-radius: 14px; border: 3px solid var(--glass-b); background: rgba(5, 10, 45, 0.7); color: #fff; font-family: var(--body); font-weight: 700; outline: none; }
+.pincard .pininput:focus { border-color: var(--gold); }
+.pinissued { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 8px; border-radius: 14px; background: rgba(255, 210, 58, 0.15); border: 2px solid var(--gold); font-weight: 600; }
+.pinbig-sm { font-family: var(--display); font-size: 28px; letter-spacing: 3px; color: var(--gold); }
+.pinfield label { display: block; margin-bottom: 2px; }

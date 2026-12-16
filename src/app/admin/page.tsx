@@ -87,6 +87,7 @@ function Dashboard({ st, reload }: { st: State; reload: () => void }) {
   const [prize, setPrize] = useState<Settings>(st.settings!);
   const [caps, setCaps] = useState({ runsQual: String(comp.runsQual), runsFinal: String(comp.runsFinal), perGroup: String(comp.perGroup) });
   const [msg, setMsg] = useState("");
+  const [issued, setIssued] = useState<{ nick: string; pin: string } | null>(null);
   const [ask, setAsk] = useState<string | null>(null);      // which dangerous button is waiting for its second tap
   const [fresh, setFresh] = useState(false);
   const [confirm, setConfirm] = useState("");
@@ -104,6 +105,11 @@ function Dashboard({ st, reload }: { st: State; reload: () => void }) {
     flash(r.ok ? okMsg : r.data.error ?? "Failed");
     reload();
     return r.ok;
+  };
+  const resetPin = async (key: string, nick: string) => {
+    const r = await api("resetPin", { key });
+    setAsk(null);
+    if (r.ok && typeof r.data.pin === "string") { setIssued({ nick, pin: r.data.pin }); reload(); } else flash(r.data.error ?? "Failed");
   };
   const saveCaps = () => doAction("saveCompetition", { comp: { runsQual: Number(caps.runsQual), runsFinal: Number(caps.runsFinal), perGroup: Number(caps.perGroup) } }, "Saved ✓");
   const shown = players.filter((p) => p.nick.toLowerCase().includes(q.trim().toLowerCase()));
@@ -201,6 +207,12 @@ function Dashboard({ st, reload }: { st: State; reload: () => void }) {
       <section className="card">
         <h2 className="display">👥 Players ({players.length}{st.total && st.total > players.length ? ` of ${st.total}` : ""})</h2>
         <div className="field"><input placeholder="Search nickname…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {issued && (
+          <div className="pinissued">
+            🔑 New PIN for <b>{issued.nick}</b>: <span className="pinbig-sm">#{issued.pin}</span> – tell it to the player (it is not shown again).
+            <button className="btn ghost small" onClick={() => setIssued(null)}>OK</button>
+          </div>
+        )}
         <ul className="plist">
           {shown.map((p) => (
             <li key={p.key}>
@@ -211,6 +223,9 @@ function Dashboard({ st, reload }: { st: State; reload: () => void }) {
               <span className="sc" title="part 1 best">{p.score ?? "–"}</span>
               {comp.phase !== "open" && comp.phase !== "qualifying" && <span className="sc fin" title="final best">{p.finalist ? (p.finalScore ?? "–") : ""}</span>}
               <span className="runs" title="runs used (part 1 / final)">{p.runsQ}{p.finalist ? `/${p.runsF}` : ""}</span>
+              {ask === "pin:" + p.key
+                ? <><button className="btn small" onClick={() => resetPin(p.key, p.nick)}>New PIN</button><button className="btn ghost small" onClick={() => setAsk(null)}>No</button></>
+                : <button className="btn ghost small" aria-label={`Reset ${p.nick}'s PIN`} title={p.hasPin ? "Has a PIN – tap to issue a new one" : "No PIN yet (not claimed) – tap to issue one"} onClick={() => setAsk("pin:" + p.key)}>{p.hasPin ? "🔑" : "🔓"}</button>}
               {ask === "del:" + p.key
                 ? <><button className="btn small" onClick={() => doAction("deletePlayer", { key: p.key }, "Removed")}>Delete</button><button className="btn ghost small" onClick={() => setAsk(null)}>No</button></>
                 : <button className="btn ghost small" aria-label={`Remove ${p.nick}`} onClick={() => setAsk("del:" + p.key)}>🗑</button>}
@@ -218,7 +233,7 @@ function Dashboard({ st, reload }: { st: State; reload: () => void }) {
           ))}
           {!shown.length && <li className="empty"><span className="nm">No players{q ? " match" : " yet"}.</span></li>}
         </ul>
-        <p className="hint">Team button = switch that player's team (admin can do this any time). Numbers: part 1 best · final best · runs used.</p>
+        <p className="hint">🔑 = protected by a PIN · 🔓 = not claimed yet (claimed on the player's next visit) – tap to issue a new PIN. Team button = switch that player's team (admin can do this any time). Numbers: part 1 best · final best · runs used.</p>
       </section>
 
       <section className="card danger">

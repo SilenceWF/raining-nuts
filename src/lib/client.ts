@@ -4,8 +4,9 @@ import type { Entry } from "./server/store";
 import type { Boards, PlayerState, StateResponse, SubmitResult, Phase } from "./server/competition";
 
 export type { Entry, SubmitResult, Boards, PlayerState, StateResponse, Phase, Group };
-export interface Profile { nickname: string; avatar: string | null; group?: Group }
+export interface Profile { nickname: string; avatar: string | null; group?: Group; /** secret 4-digit PIN (kept on this device only) */ pin?: string }
 export interface ProfileInfo { nick: string; avatar: string | null; best: number | null; place: number | null; group: Group | null }
+export type AuthCode = "pin" | "nickTaken" | "locked" | "teamLocked" | "notFound" | "offline";
 
 const P_KEY = "nc.profile";
 const PENDING_KEY = "nc.pending";
@@ -28,12 +29,24 @@ export async function fetchBoard(): Promise<Boards> {
   return r.json();
 }
 
-/** Sync mode: returns the stored profile for a nickname, null when unknown; throws when the server is unreachable. */
-export async function lookupProfile(nick: string): Promise<ProfileInfo | null> {
-  const r = await fetch("/api/profile?nick=" + encodeURIComponent(nick), { cache: "no-store" });
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error("profile " + r.status);
-  return r.json();
+/** "I already play": nickname + PIN → the stored profile. An old profile without a PIN gets one (`pin` in the answer). */
+export async function loginRemote(nick: string, pin: string): Promise<{ ok: true; info: ProfileInfo; pin?: string } | { ok: false; code: AuthCode }> {
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nickname: nick, pin }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) return { ok: true, info: d as ProfileInfo, pin: (d as { pin?: string }).pin };
+    return { ok: false, code: ((d as { code?: AuthCode }).code ?? "offline") as AuthCode };
+  } catch { return { ok: false, code: "offline" }; }
+}
+
+/** Changes the PIN (needs the current one). `next` = a chosen 4-digit PIN, omit for a random one. */
+export async function changePinRemote(nick: string, pin: string, next?: string): Promise<{ ok: true; pin: string } | { ok: false; code: AuthCode }> {
+  try {
+    const r = await fetch("/api/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nickname: nick, pin, newPin: next }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) return { ok: true, pin: (d as { pin: string }).pin };
+    return { ok: false, code: ((d as { code?: AuthCode }).code ?? "offline") as AuthCode };
+  } catch { return { ok: false, code: "offline" }; }
 }
 
 /** Phase, team, runs left and "may I play?" for one player (never throws – null when the server can't be reached). */
@@ -44,12 +57,17 @@ export async function fetchState(nick: string | null): Promise<StateResponse | n
   } catch { return null; }
 }
 
-/** Saves nickname / selfie / team on the server. `locked` = the team couldn't be changed because the competition started. */
-export async function saveProfileRemote(p: Profile): Promise<{ state: PlayerState | null; locked: boolean }> {
+/**
+ * Saves nickname / selfie / team on the server. A brand-new (or old, unprotected) profile comes back with `pin` – show it to the player.
+ * `code` says why it was refused: wrong PIN, nickname taken, locked out, or teams locked (competition started).
+ */
+export async function saveProfileRemote(p: Profile): Promise<{ state: PlayerState | null; pin?: string; locked: boolean; code?: AuthCode }> {
   try {
-    const r = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nickname: p.nickname, avatar: p.avatar, group: p.group }) });
-    if (r.status === 409) return { state: null, locked: true };
-    return { state: r.ok ? await r.json() : null, locked: false };
+    const r = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nickname: p.nickname, avatar: p.avatar, group: p.group, pin: p.pin }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) return { state: d as PlayerState, pin: (d as { pin?: string }).pin, locked: false };
+    const code = (d as { code?: AuthCode }).code;
+    return { state: null, locked: code === "teamLocked", code };
   } catch { return { state: null, locked: false }; }
 }
 
@@ -65,17 +83,17 @@ export async function fetchPrize(): Promise<PrizeSetting | null> {
 
 /** The server refused the run on purpose (no runs left, not a finalist, event over) – retrying won't help. */
 export class ScoreRefused extends Error {
-  constructor(public reason: "notFinalist" | "noRuns" | "closed" | "invalid") { super("score refused: " + reason); }
+  constructor(public reason: "notFinalist" | "noRuns" | "closed" | "invalid" | "auth") { super("score refused: " + reason); }
 }
 
 export async function postScore(p: Profile, score: number): Promise<SubmitResult> {
   const r = await fetch("/api/score", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nickname: p.nickname, avatar: p.avatar, score, group: p.group }),
+    body: JSON.stringify({ nickname: p.nickname, avatar: p.avatar, score, group: p.group, pin: p.pin }),
   });
-  if (r.status === 403 || r.status === 400) {
-    const d = (await r.json().catch(() => ({}))) as { reason?: "notFinalist" | "noRuns" | "closed" };
+  if (r.status === 403 || r.status === 400 || r.status === 401) {
+    const d = (await r.json().catch(() => ({}))) as { reason?: "notFinalist" | "noRuns" | "closed" | "auth" };
     throw new ScoreRefused(d.reason ?? "invalid");
   }
   if (!r.ok) throw new Error("score " + r.status);

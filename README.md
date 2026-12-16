@@ -56,9 +56,8 @@ selfie/nickname spelling follows the latest run. Top 10 shown (during the compet
 if you're outside it, your place is shown next to your score.
 
 ### Playing again on another phone ("sync")
-On the first screen choose **I already play**, type the nickname you used before and tap *Continue* – the nickname and selfie are
-loaded from the leaderboard store (`GET /api/profile?nick=…`), so nobody has to retake the selfie. (A profile exists once the player
-has finished at least one game.)
+On the first screen choose **I already play**, type the nickname and the **PIN** you saved and tap *Log in* – the nickname and selfie are
+loaded from the leaderboard store (`POST /api/login`), so nobody has to retake the selfie. See *Player PINs* below.
 
 ## Teams & the competition
 
@@ -81,6 +80,18 @@ peanut/banana chip · walnut/raisin · hazelnut/cranberry · almond/apricot · b
 **Before the event:** do a dry run through all phases with a few test players, then press *Reset scores* (or *Reset everything*) and *Back* to warm-up if needed.
 
 > Teams, phases and run counters live in Redis – **without Upstash Redis nothing survives a restart** (the admin page warns about it).
+
+## Player PINs (account protection)
+
+Every profile gets a random **4-digit PIN** (shown as `Nick#4821`) when it is created. It is stored only as a salted hash on the server and is never shown on boards, the TV or the share card.
+
+- The phone you registered on remembers the PIN – you never type it there. It is needed to **log in on another phone** ("I already play" tab: nickname + PIN) or after clearing browser data.
+- A **"Save your PIN!"** pop-up appears when the PIN is created (copy button + "take a screenshot" tip). *Edit profile → 🔑 Your secret PIN* lets players show / copy it, **pick their own 4 digits** or **roll a new random PIN** (needs the current PIN).
+- Saving a profile, logging in and **submitting scores** all require the PIN, so nobody can post as someone else just by knowing the nickname. Typing a taken nickname on the "New player" tab says so and offers to log in.
+- Brute-force guard: 5 wrong PINs per nickname (or 40 per IP) in 10 minutes → locked for the rest of the window.
+- **Existing players** (created before PINs): the first time they open the game on their usual phone the profile is claimed automatically and they get the pop-up. Until then it is claimable by whoever types that nickname first.
+- **Admin → Players**: 🔑 = protected, 🔓 = not claimed yet. Tap it to issue a **new PIN** for a player who forgot theirs (shown once so you can tell them).
+- API: `POST /api/profile` (create / update, returns `pin` once), `POST /api/login`, `POST /api/pin` (change / re-roll).
 
 ## Scenery follows the real clock
 Sky, sun/moon, hills, trees and snow ground change with the player's local time (night → dawn → day → sunset → dusk, smooth
@@ -110,14 +121,15 @@ Fullscreen live scoreboard for the venue screen, phase-aware: **Team Nuts | over
 - Wave banner sits high on the screen so it never covers the falling items.
 
 ## Controls
-Touch: drag anywhere · Mouse: move · Keyboard: ← → / A D · Esc: pause.
+Touch: drag anywhere · Mouse: move · Keyboard: ← → / A D – **tap = small hop, hold = steady glide** (stops the moment you let go) · Esc: pause.
+Tuning: `KEY_HOP`, `KEY_HOLD_DELAY`, `KEY_GLIDE` in `src/game/config.ts`.
 
 ## Layout
 ```
 src/game/   config.ts (rules, item ladder) · teams.ts (team looks) · pool.ts (fair pool) · engine.ts (game) · sprites.ts (food art) ·
             vfx.ts (sakuga-style effects) · scene.ts (night scene) · audio.ts (music+SFX) · i18n.ts
 src/components/  App, Home, Profile (selfie), GameScreen, EndScreen, Leaderboard, Fireworks …
-src/app/api/     score · leaderboard · profile · state · settings · admin     src/lib/server/ store.ts (Redis / in-memory) · competition.ts (teams, phases, runs, boards)
+src/app/api/     score · leaderboard · profile · login · pin · state · settings · admin     src/lib/server/ store.ts (Redis / in-memory) · competition.ts (teams, phases, runs, boards)
 ```
 Rename the game: `appTitle` in `src/game/i18n.ts` and `metadata` in `src/app/layout.tsx`.
 

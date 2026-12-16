@@ -94,6 +94,10 @@ export const LEAD_IN = 0.5;           // seconds before the first item
 // ── Basket ───────────────────────────────────────────────────
 export const BASKET_MAX_SPEED = 940;  // px/s, same cap on every device
 export const BASKET_HALF_W = 60;
+// keyboard: a tap hops a little, holding the key glides at a calm constant speed (never above BASKET_MAX_SPEED)
+export const KEY_HOP = 56;          // px per tap
+export const KEY_HOLD_DELAY = 0.13;  // s before a held key starts gliding
+export const KEY_GLIDE = 520;        // px/s while gliding
 export const BASKET_Y = 585;          // rim height (items are caught when they cross it)
 export const STUN_TIME = 0.8;         // seconds the basket is slowed after a coal
 export const STUN_SPEED_FACTOR = 0.45;

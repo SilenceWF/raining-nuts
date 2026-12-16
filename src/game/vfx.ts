@@ -23,6 +23,25 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T,>(a: T[]) => a[(Math.random() * a.length) | 0];
 const easeOutBack = (x: number) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 
+/** Soft glow blobs drawn once and stamped with drawImage – a gradient per particle per frame was the combo frame-drop. */
+const blobCache: Record<string, HTMLCanvasElement> = {};
+export function glowBlob(blue: boolean, strong = false): HTMLCanvasElement {
+  const key = (blue ? "b" : "g") + (strong ? "s" : "f");
+  let cv = blobCache[key];
+  if (cv) return cv;
+  const N = 64;
+  cv = document.createElement("canvas"); cv.width = cv.height = N;
+  const c = cv.getContext("2d")!;
+  const g = c.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  if (strong) { // big soft halo under the basket
+    if (blue) g.addColorStop(0, "rgba(120,210,255,.45)"); else g.addColorStop(0, "rgba(255,190,60,.32)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+  } else if (blue) { g.addColorStop(0, "rgba(235,250,255,.85)"); g.addColorStop(0.4, "rgba(90,200,255,.55)"); g.addColorStop(1, "rgba(40,90,255,0)"); }
+  else { g.addColorStop(0, "rgba(255,246,190,.85)"); g.addColorStop(0.4, "rgba(255,170,40,.5)"); g.addColorStop(1, "rgba(255,70,20,0)"); }
+  c.fillStyle = g; c.fillRect(0, 0, N, N);
+  return (blobCache[key] = cv);
+}
+
 export const XMAS = ["#ff3b4e", "#ffd23a", "#3ddc84", "#ffffff", "#5ec8ff", "#ff8fd0"];
 
 export class Fx {
@@ -38,9 +57,12 @@ export class Fx {
   vignette = 0; vignetteColor = "#ff2a00";
   reduced = false;
   private cap = 650;
+  fireCap = 90;
+  private nFire = 0;
 
   add(p: Partial<P> & { kind: P["kind"] }) {
     if (this.parts.length > this.cap) return;
+    if (p.kind === "cfire") { if (this.nFire >= this.fireCap) return; this.nFire++; }
     this.parts.push({
       x: 0, y: 0, vx: 0, vy: 0, life: 1, max: 1, size: 4, rot: 0, vr: 0, color: "#fff", grav: 0, drag: 0, grow: 0, ...p,
     } as P);
@@ -104,7 +126,7 @@ export class Fx {
     for (let i = ps.length - 1; i >= 0; i--) {
       const p = ps[i];
       p.life -= dt;
-      if (p.life <= 0) { ps[i] = ps[ps.length - 1]; ps.pop(); continue; }
+      if (p.life <= 0) { if (p.kind === "cfire") this.nFire--; ps[i] = ps[ps.length - 1]; ps.pop(); continue; }
       const d = Math.max(0, 1 - p.drag * dt);
       p.vx *= d;
       p.vy = p.vy * d + p.grav * dt;
@@ -188,16 +210,7 @@ export class Fx {
         case "puff": {
           c.save(); c.globalAlpha = 0.85 * k; c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (1.3 - k * 0.5), 0, 7); c.fill(); c.restore(); break;
         }
-        case "cfire": {
-          // combo fire: gold (x1.5+) or blue-white (x2.0 max), additive but kept faint so it never blows out
-          const blue = p.color === "blue";
-          c.save(); c.globalCompositeOperation = "lighter";
-          const r = p.size * (0.35 + k * 0.75);
-          const g = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-          if (blue) { g.addColorStop(0, `rgba(235,250,255,${0.85 * k})`); g.addColorStop(0.4, `rgba(90,200,255,${0.55 * k})`); g.addColorStop(1, "rgba(40,90,255,0)"); }
-          else { g.addColorStop(0, `rgba(255,246,190,${0.85 * k})`); g.addColorStop(0.4, `rgba(255,170,40,${0.5 * k})`); g.addColorStop(1, "rgba(255,70,20,0)"); }
-          c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.fill(); c.restore(); break;
-        }
+        case "cfire": break; // drawn in one batched pass below
         case "shard": {
           c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.globalAlpha = Math.min(1, k * 1.8);
           c.fillStyle = p.color; c.strokeStyle = "rgba(40,100,170,.8)"; c.lineWidth = 1.2;
@@ -209,6 +222,18 @@ export class Fx {
           c.globalAlpha = Math.min(1, k * 2); c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); c.restore(); break;
         }
       }
+    }
+    if (this.nFire > 0) {
+      // combo fire: one additive pass, pre-rendered blobs (gold ×1.5+, blue-white ×2.0)
+      c.save(); c.globalCompositeOperation = "lighter";
+      const gold = glowBlob(false), blue = glowBlob(true);
+      for (const p of this.parts) {
+        if (p.kind !== "cfire") continue;
+        const k = Math.max(0, p.life / p.max), r = p.size * (0.35 + k * 0.75);
+        c.globalAlpha = k;
+        c.drawImage(p.color === "blue" ? blue : gold, p.x - r, p.y - r, r * 2, r * 2);
+      }
+      c.restore();
     }
     for (const r of this.rings) {
       const k = 1 - r.life / r.max;

@@ -6,7 +6,7 @@ import {
 } from "@/lib/server/admin";
 import { bumpFail, clearFails, failCount, persistent } from "@/lib/server/store";
 import {
-  advance, backPhase, getComp, listPlayers, previewFinalists, removePlayer, resetEverything, resetScores, saveComp, setPlayerGroup, shuffleTeams,
+  advance, backPhase, getComp, listPlayers, previewFinalists, adminResetPin, removePlayer, resetEverything, resetScores, saveComp, setPlayerGroup, shuffleTeams,
 } from "@/lib/server/competition";
 import { isGroup } from "@/game/config";
 
@@ -89,6 +89,11 @@ export async function POST(req: Request) {
         if (typeof b.key !== "string" || !b.key) return json({ error: "key required" }, 400);
         await removePlayer(b.key);
         return json({ ok: true });
+      case "resetPin": {
+        if (typeof b.key !== "string" || !b.key) return json({ error: "key required" }, 400);
+        const pin = await adminResetPin(b.key);
+        return pin ? json({ ok: true, pin }) : json({ error: "unknown player" }, 404);
+      }
       case "resetBoard":
         if (b.confirm !== "RESET") return json({ error: 'Type RESET to confirm.' }, 400);
         await resetEverything();

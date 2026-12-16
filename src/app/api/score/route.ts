@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { submitRun } from "@/lib/server/competition";
 import { cleanAvatar, cleanNick } from "@/lib/server/input";
+import { cleanPin, clientIp } from "@/lib/server/pin";
 import { MAX_SCORE } from "@/game/config";
 
 export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function POST(req: Request) {
-  let body: { nickname?: unknown; avatar?: unknown; score?: unknown; group?: unknown };
+  let body: { nickname?: unknown; avatar?: unknown; score?: unknown; group?: unknown; pin?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
 
   const nick = cleanNick(body.nickname);
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
 
   try {
     // the team is only a hint for brand-new profiles – the server decides the board (phase, stored team, finalist, run cap)
-    const r = await submitRun(nick, avatar, score, body.group);
+    const r = await submitRun(nick, avatar, score, body.group, cleanPin(body.pin), clientIp(req));
     if (!r.ok) return NextResponse.json({ error: r.error, reason: r.reason }, { status: r.status, headers: NO_STORE });
     return NextResponse.json(r.result, { headers: NO_STORE });
   } catch {

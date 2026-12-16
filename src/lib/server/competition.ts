@@ -3,6 +3,7 @@
 
 import { Group, GROUPS, isGroup } from "@/game/config";
 import { mulberry32 } from "@/game/pool";
+import { authenticate, genPin, hashPin, PIN_RE, PinHash } from "./pin";
 import {
   composite, Entry, exec, getProf, hgetall, hset, K, keyOf, parseProfile, persistent, placeOf, Profile, putProf, run, scoreOf,
   storageName, stringifyProfile, topOf,
@@ -102,10 +103,12 @@ async function moveGroup(key: string, from: Group | null, to: Group) {
 }
 
 // ───────────────────────── player state ─────────────────────────
-export type Reason = "notFinalist" | "noRuns" | "closed";
+export type Reason = "notFinalist" | "noRuns" | "closed" | "auth";
 export interface PlayerState {
   registered: boolean; nick: string; avatar: string | null;
   group: Group | null;
+  /** the profile is protected by a PIN (the PIN itself never leaves the server) */
+  hasPin: boolean;
   /** true once the competition has started – the team can no longer be changed */
   locked: boolean;
   best: number | null; place: number | null; groupPlace: number | null;
@@ -143,7 +146,7 @@ export async function playerState(nick: string, comp?: Comp): Promise<PlayerStat
   else if (c.phase === "final" && !finalist) reason = "notFinalist";
   else if (runsLeft === 0) reason = "noRuns";
   return {
-    registered: !!prof, nick: prof?.nick ?? nick, avatar: prof?.avatar ?? null, group,
+    registered: !!prof, nick: prof?.nick ?? nick, avatar: prof?.avatar ?? null, group, hasPin: !!prof?.pin,
     locked: c.phase !== "open",
     best, place, groupPlace, finalist, finalBest, finalPlace, runsLeft, canPlay: reason === null, reason,
   };
@@ -154,24 +157,92 @@ export async function getState(nick: string | null): Promise<StateResponse> {
   return { ...comp, storage: storageName, persistent, me: nick ? await playerState(nick, comp) : null };
 }
 
-export type RegisterOutcome = { ok: true; state: PlayerState } | { ok: false; status: number; error: string };
+export type AuthFail = { ok: false; status: number; error: string; code: "pin" | "nickTaken" | "locked" | "teamLocked" | "notFound" };
+export type RegisterOutcome = { ok: true; state: PlayerState; pin?: string } | AuthFail;
 
-/** Creates / updates a profile. The team can only be changed while the competition hasn't started. */
-export async function registerProfile(nick: string, avatar: string | null, requested: unknown): Promise<RegisterOutcome> {
+const fail = (status: number, code: AuthFail["code"], error: string): AuthFail => ({ ok: false, status, error, code });
+
+/**
+ * Creates / updates a profile.
+ *  • unknown nickname → created, a PIN is generated and returned ONCE
+ *  • nickname with a PIN → the correct PIN is required
+ *  • old profile without a PIN → claimed: it gets a PIN now
+ * The team can only be changed while the competition hasn't started.
+ */
+export async function registerProfile(nick: string, avatar: string | null, requested: unknown, pin: string, ip: string): Promise<RegisterOutcome> {
   await ensureGroups();
   const comp = await getComp();
   const key = keyOf(nick);
   const prof = await getProf(key);
+  let ph: PinHash | undefined = prof?.pin;
+  let issued: string | undefined;
+  if (ph) {
+    if (!pin) return fail(409, "nickTaken", "That nickname is taken – log in with its PIN.");
+    const a = await authenticate(key, ph, pin, ip);
+    if (a === "locked") return fail(429, "locked", "Too many wrong PINs – try again in a few minutes.");
+    if (a === "bad") return fail(401, "pin", "Wrong PIN.");
+  } else {
+    issued = genPin(); ph = hashPin(issued);
+  }
   const want = isGroup(requested) ? requested : null;
   let group = prof?.group ?? null;
   if (!group) group = want ?? (Math.random() < 0.5 ? "nuts" : "fruits");      // first choice is always allowed
   else if (want && want !== group) {
-    if (comp.phase !== "open") return { ok: false, status: 409, error: "Teams are locked – the competition has started." };
+    if (comp.phase !== "open") return fail(409, "teamLocked", "Teams are locked – the competition has started.");
     group = want;
   }
-  await putProf(key, { nick, avatar, group });
+  await putProf(key, { nick, avatar, group, pin: ph });
   if (prof?.group !== group) await moveGroup(key, prof?.group ?? null, group);
-  return { ok: true, state: await playerState(nick, comp) };
+  return { ok: true, state: await playerState(nick, comp), ...(issued ? { pin: issued } : {}) };
+}
+
+export interface LoginInfo { nick: string; avatar: string | null; group: Group | null; best: number | null; place: number | null }
+export type LoginOutcome = { ok: true; info: LoginInfo; pin?: string } | AuthFail;
+
+/** "I already play": nickname + PIN → the stored profile (an old profile without a PIN is claimed and gets one). */
+export async function loginProfile(nick: string, pin: string, ip: string): Promise<LoginOutcome> {
+  await ensureGroups();
+  const key = keyOf(nick);
+  const [prof, sc] = await Promise.all([getProf(key), run<string | null>(["ZSCORE", K.LB, key])]);
+  if (!prof && sc == null) return fail(404, "notFound", "No player with that nickname.");
+  let ph = prof?.pin, issued: string | undefined;
+  if (ph) {
+    const a = await authenticate(key, ph, pin, ip);
+    if (a === "locked") return fail(429, "locked", "Too many wrong PINs – try again in a few minutes.");
+    if (a === "bad") return fail(401, "pin", "Wrong PIN.");
+  } else {
+    issued = genPin(); ph = hashPin(issued);
+    await putProf(key, { nick: prof?.nick ?? nick, avatar: prof?.avatar ?? null, group: prof?.group ?? hashGroup(key), pin: ph });
+  }
+  const st = await playerState(nick);
+  return { ok: true, info: { nick: st.nick, avatar: st.avatar, group: st.group, best: st.best, place: st.place }, ...(issued ? { pin: issued } : {}) };
+}
+
+export type PinChangeOutcome = { ok: true; pin: string } | AuthFail;
+/** Changes the PIN (needs the current one): a chosen 4-digit PIN, or a fresh random one. */
+export async function changePin(nick: string, pin: string, next: string | null, ip: string): Promise<PinChangeOutcome> {
+  const key = keyOf(nick);
+  const prof = await getProf(key);
+  if (!prof) return fail(404, "notFound", "Unknown player.");
+  if (!prof.pin) return fail(401, "pin", "Wrong PIN.");
+  const a = await authenticate(key, prof.pin, pin, ip);
+  if (a === "locked") return fail(429, "locked", "Too many wrong PINs – try again in a few minutes.");
+  if (a === "bad") return fail(401, "pin", "Wrong PIN.");
+  let np = next;
+  if (np !== null && !PIN_RE.test(np)) return fail(400, "pin", "The PIN is 4 digits.");
+  if (np === null) { do np = genPin(); while (np === pin); }
+  await putProf(key, { ...prof, pin: hashPin(np) });
+  return { ok: true, pin: np };
+}
+
+/** Admin: a forgotten PIN – issues a new one (returned once so it can be read to the player). */
+export async function adminResetPin(key: string): Promise<string | null> {
+  const prof = await getProf(key);
+  if (!prof) return null;
+  const np = genPin();
+  await putProf(key, { ...prof, pin: hashPin(np) });
+  await run(["DEL", "nc:pf:" + key]);
+  return np;
 }
 
 // ───────────────────────── submitting a run ─────────────────────────
@@ -191,12 +262,19 @@ export interface SubmitResult {
 }
 export type SubmitOutcome = { ok: true; result: SubmitResult } | { ok: false; status: number; error: string; reason: Reason };
 
-export async function submitRun(nick: string, avatar: string | null, score: number, hint: unknown): Promise<SubmitOutcome> {
+export async function submitRun(nick: string, avatar: string | null, score: number, hint: unknown, pin = "", ip = "local"): Promise<SubmitOutcome> {
   await ensureGroups();
   const comp = await getComp();
   const key = keyOf(nick);
   const prof = await getProf(key);
   const group: Group = prof?.group ?? (isGroup(hint) ? hint : hashGroup(key));
+
+  // a protected profile needs its PIN; an old one that hasn't been claimed yet still plays (it is claimed on its owner's next visit)
+  if (prof?.pin) {
+    const a = await authenticate(key, prof.pin, pin, ip);
+    if (a === "locked") return { ok: false, status: 429, error: "Too many wrong PINs.", reason: "auth" };
+    if (a === "bad") return { ok: false, status: 401, error: "Wrong PIN.", reason: "auth" };
+  }
 
   if (comp.phase === "finished") return { ok: false, status: 403, error: "The competition is over.", reason: "closed" };
   let finalGroup: Group | null = null;
@@ -219,7 +297,7 @@ export async function submitRun(nick: string, avatar: string | null, score: numb
     runsLeft = cap > 0 ? cap - used : null;
   }
 
-  await putProf(key, { nick, avatar, group });
+  await putProf(key, { nick, avatar, group, ...(prof?.pin ? { pin: prof.pin } : {}) });
   if (!prof?.group) await moveGroup(key, null, group);
 
   const board = comp.phase === "final" ? K.FINAL : K.LB;
@@ -313,7 +391,7 @@ export async function getBoards(): Promise<Boards> {
 // ───────────────────────── admin operations ─────────────────────────
 export interface AdminPlayer {
   key: string; nick: string; avatar: string | null; group: Group | null;
-  score: number | null; finalScore: number | null; finalist: boolean; runsQ: number; runsF: number;
+  score: number | null; finalScore: number | null; finalist: boolean; runsQ: number; runsF: number; hasPin: boolean;
 }
 export async function listPlayers(): Promise<AdminPlayer[]> {
   await ensureGroups();
@@ -325,7 +403,7 @@ export async function listPlayers(): Promise<AdminPlayer[]> {
   const s1 = sc(lb), s2 = sc(fin);
   const rows = Object.entries(profs).map(([key, raw]): AdminPlayer => {
     const p = parseProfile(raw, key);
-    return { key, nick: p.nick, avatar: p.avatar, group: p.group, score: s1.get(key) ?? null, finalScore: s2.get(key) ?? null, finalist: key in finalists, runsQ: Number(att["q:" + key]) || 0, runsF: Number(att["f:" + key]) || 0 };
+    return { key, nick: p.nick, avatar: p.avatar, group: p.group, score: s1.get(key) ?? null, finalScore: s2.get(key) ?? null, finalist: key in finalists, runsQ: Number(att["q:" + key]) || 0, runsF: Number(att["f:" + key]) || 0, hasPin: !!p.pin };
   });
   rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.nick.localeCompare(b.nick));
   return rows;

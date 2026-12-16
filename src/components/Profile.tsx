@@ -2,11 +2,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Dict, Lang } from "@/game/i18n";
 import { Group, NICK_MAX } from "@/game/config";
-import { loadImage, lookupProfile, Profile, ProfileInfo, toAvatar } from "@/lib/client";
+import { AuthCode, loadImage, loginRemote, Profile, toAvatar } from "@/lib/client";
 import Avatar from "./Avatar";
-import { TeamBadge, TeamPicker } from "./Team";
+import { PinCard, pinDigits } from "./Pin";
+import { TeamPicker } from "./Team";
 
-export default function ProfileScreen({ initial, t, lang, locked, onSave, onBack, onClick }: { initial: Profile | null; t: Dict; lang: Lang; locked: boolean; onSave: (p: Profile) => void | Promise<void>; onBack?: () => void; onClick: () => void }) {
+export type SaveResult = { ok: true } | { ok: false; code: AuthCode };
+
+export default function ProfileScreen({ initial, t, lang, locked, startSync, notice, onSave, onLogin, onPin, onBack, onClick }: {
+  initial: Profile | null; t: Dict; lang: Lang; locked: boolean;
+  /** open on the "I already play" tab (e.g. the saved PIN is missing or wrong) */
+  startSync?: boolean; notice?: string;
+  onSave: (p: Profile) => Promise<SaveResult>;
+  /** logged in with nickname + PIN (`issued` = a PIN the server just created for an old profile) */
+  onLogin: (p: Profile, issued?: string) => void;
+  onPin: (pin: string) => void;
+  onBack?: () => void; onClick: () => void;
+}) {
   const [nick, setNick] = useState(initial?.nickname ?? "");
   const [avatar, setAvatar] = useState<string | null>(initial?.avatar ?? null);
   // new players get a random pre-selected team (they can tap the other one)
@@ -19,11 +31,12 @@ export default function ProfileScreen({ initial, t, lang, locked, onSave, onBack
   const stream = useRef<MediaStream | null>(null);
   const file = useRef<HTMLInputElement>(null);
   // sync mode: an existing player picks up their profile on a new phone
-  const [mode, setMode] = useState<"new" | "sync">("new");
-  const [syncNick, setSyncNick] = useState("");
-  const [found, setFound] = useState<ProfileInfo | null>(null);
+  const [mode, setMode] = useState<"new" | "sync">(startSync ? "sync" : "new");
+  const [syncNick, setSyncNick] = useState(startSync ? initial?.nickname ?? "" : "");
+  const [syncPin, setSyncPin] = useState("");
   const [busy, setBusy] = useState(false);
-  const [syncErr, setSyncErr] = useState("");
+  const [syncErr, setSyncErr] = useState(notice ?? "");
+  const [taken, setTaken] = useState(false);
 
   const stop = () => { stream.current?.getTracks().forEach((tr) => tr.stop()); stream.current = null; setLive(false); };
   useEffect(() => stop, []);
@@ -48,23 +61,28 @@ export default function ProfileScreen({ initial, t, lang, locked, onSave, onBack
     try { const img = await loadImage(url); setAvatar(toAvatar(img, img.naturalWidth, img.naturalHeight)); setDenied(false); setFlash((n) => n + 1); } finally { URL.revokeObjectURL(url); }
     e.target.value = "";
   };
-  const save = () => {
+  const save = async () => {
     const n = nick.replace(/\s+/g, " ").trim().slice(0, NICK_MAX);
     if (!n) { setErr(t.nickRequired); return; }
-    stop(); onClick(); void onSave({ nickname: n, avatar, group });
+    stop(); onClick(); setBusy(true); setTaken(false);
+    const r = await onSave({ nickname: n, avatar, group, pin: initial && initial.nickname.toLowerCase() === n.toLowerCase() ? initial.pin : undefined });
+    setBusy(false);
+    if (r.ok) return;
+    if (r.code === "nickTaken" || r.code === "pin") { setErr(t.nickTaken); setTaken(true); }
+    else if (r.code === "locked") setErr(t.pinLocked);
+    else setErr(t.syncOffline);
   };
 
-  const search = async () => {
+  const login = async () => {
     const n = syncNick.replace(/\s+/g, " ").trim().slice(0, NICK_MAX);
     if (!n) { setSyncErr(t.nickRequired); return; }
-    onClick(); setBusy(true); setSyncErr(""); setFound(null);
-    try {
-      const p = await lookupProfile(n);
-      if (!p) setSyncErr(t.syncNotFound); else setFound(p);
-    } catch { setSyncErr(t.syncOffline); }
+    onClick(); setBusy(true); setSyncErr("");
+    const r = await loginRemote(n, syncPin);
     setBusy(false);
+    if (!r.ok) { setSyncErr(r.code === "notFound" ? t.syncNotFound : r.code === "locked" ? t.pinLocked : r.code === "pin" ? t.pinWrong : t.syncOffline); return; }
+    onLogin({ nickname: r.info.nick, avatar: r.info.avatar, group: r.info.group ?? undefined, pin: syncPin || r.pin }, r.pin);
   };
-  const continueAs = () => { if (!found) return; onClick(); void onSave({ nickname: found.nick, avatar: found.avatar, group: found.group ?? undefined }); };
+  const toLogin = () => { onClick(); stop(); setSyncNick(nick.replace(/\s+/g, " ").trim()); setSyncPin(""); setSyncErr(""); setMode("sync"); };
   const switchMode = (m: "new" | "sync") => { if (m === mode) return; onClick(); stop(); setMode(m); };
 
   return (
@@ -81,21 +99,15 @@ export default function ProfileScreen({ initial, t, lang, locked, onSave, onBack
           <div className="field">
             <label htmlFor="snick">{t.nickname}</label>
             <input id="snick" value={syncNick} maxLength={NICK_MAX} placeholder={t.nicknamePh} autoComplete="off" autoCapitalize="words"
-              onChange={(e) => { setSyncNick(e.target.value); setSyncErr(""); setFound(null); }} onKeyDown={(e) => e.key === "Enter" && search()} />
+              onChange={(e) => { setSyncNick(e.target.value); setSyncErr(""); }} onKeyDown={(e) => e.key === "Enter" && login()} />
           </div>
-          {found && (
-            <div className="found">
-              <Avatar src={found.avatar} size={56} />
-              <div style={{ minWidth: 0 }}>
-                <div className="fn">{found.nick} <TeamBadge group={found.group} lang={lang} short /></div>
-                <small>{t.syncFound}{found.best != null ? ` · ${t.syncBest}: ${found.best}${found.place ? ` · #${found.place}` : ""}` : ""}</small>
-              </div>
-            </div>
-          )}
+          <div className="field pinfield">
+            <label htmlFor="spin">🔑 {t.pinLabel}</label>
+            <input id="spin" className="pininput" inputMode="numeric" pattern="[0-9]*" autoComplete="off" placeholder="0000" value={syncPin}
+              onChange={(e) => { setSyncPin(pinDigits(e.target.value)); setSyncErr(""); }} onKeyDown={(e) => e.key === "Enter" && login()} />
+          </div>
           <div className="err">{syncErr}</div>
-          {found
-            ? <button className="btn gold big" onClick={continueAs}>{t.syncBtn}</button>
-            : <button className="btn green big" disabled={busy} onClick={search}>{busy ? t.loading : "🔎 " + t.syncTab}</button>}
+          <button className="btn gold big" disabled={busy} onClick={login}>{busy ? t.loading : t.syncBtn}</button>
         </div>
       ) : (<>
       <h2 className="display">{t.welcomeTitle}</h2>
@@ -121,10 +133,12 @@ export default function ProfileScreen({ initial, t, lang, locked, onSave, onBack
       <div className="field">
         <label htmlFor="nick">{t.nickname}</label>
         <input id="nick" value={nick} maxLength={NICK_MAX} placeholder={t.nicknamePh} autoComplete="off" autoCapitalize="words"
-          onChange={(e) => { setNick(e.target.value); setErr(""); }} onKeyDown={(e) => e.key === "Enter" && save()} />
+          onChange={(e) => { setNick(e.target.value); setErr(""); setTaken(false); }} onKeyDown={(e) => e.key === "Enter" && save()} />
       </div>
+      {initial?.pin && <PinCard nick={initial.nickname} pin={initial.pin} t={t} onChanged={onPin} onClick={onClick} />}
       <div className="err">{err}</div>
-      <button className="btn gold big" style={{ maxWidth: 360 }} onClick={save}>{t.save}</button>
+      {taken && <button className="btn green small" onClick={toLogin}>🔑 {t.nickTakenBtn}</button>}
+      <button className="btn gold big" style={{ maxWidth: 360 }} disabled={busy} onClick={save}>{t.save}</button>
       </>)}
     </div>
   );

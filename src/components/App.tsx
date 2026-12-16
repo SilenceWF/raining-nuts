@@ -9,6 +9,7 @@ import Modal from "./Modal";
 import SnowBackdrop from "./SnowBackdrop";
 import Home from "./Home";
 import ProfileScreen from "./Profile";
+import { PinModal } from "./Pin";
 import GameScreen from "./GameScreen";
 import EndScreen from "./EndScreen";
 import BoardScreen from "./BoardScreen";
@@ -28,6 +29,9 @@ export default function App() {
   const [run, setRun] = useState(0);
   const [info, setInfo] = useState<StateResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pinModal, setPinModal] = useState<{ nick: string; pin: string } | null>(null);
+  // set when this phone has no (valid) PIN for a protected profile → the "I already play" tab opens with this message
+  const [loginNotice, setLoginNotice] = useState<string | null>(null);
   // the items for the run that is being played are fixed when it starts
   const [runSkin, setRunSkin] = useState<{ skin: ReturnType<typeof skinFor>; final: boolean }>({ skin: "mixed", final: false });
 
@@ -42,27 +46,36 @@ export default function App() {
     void flushPending();
   }, [audio]);
 
+  /** saves the profile on this phone; a freshly issued PIN is shown to the player */
+  const adopt = useCallback((next: Profile, issued?: string) => {
+    saveProfile(next); setProfile(next);
+    if (issued) setPinModal({ nick: next.nickname, pin: issued });
+  }, []);
+
   /** asks the server for the phase + this player's team / runs; adopts the server's team (e.g. a random one for old players) */
   const refresh = useCallback(async (p: Profile | null) => {
     const s = await fetchState(p?.nickname ?? null);
     if (!s) return null;
     setInfo(s);
     if (p) {
-      let me = s.me;
-      if (me && !me.registered && me.best === null) {
-        // the server has never seen this player (e.g. data was reset): register the saved profile again
+      let me = s.me, cur = p;
+      if (me && (!me.registered || !me.hasPin)) {
+        // the server has never seen this player (data reset) or this is an old unprotected profile: (re-)register / claim it → it gets a PIN
         const r = await saveProfileRemote(p);
-        if (r.state) { me = r.state; setInfo({ ...s, me }); }
+        if (r.state) { me = r.state; setInfo({ ...s, me }); if (r.pin) { cur = { ...cur, pin: r.pin }; adopt(cur, r.pin); } }
+        else if (r.code === "nickTaken" || r.code === "pin") { setLoginNotice(tr(lang).loginAgain); setScreen("profile"); return s; }
+      } else if (me?.hasPin && !p.pin) {
+        setLoginNotice(tr(lang).loginAgain); setScreen("profile"); return s;
       }
-      if (me?.group && me.group !== p.group) {
-        const next = { ...p, group: me.group };
-        const first = !p.group;
+      if (me?.group && me.group !== cur.group) {
+        const next = { ...cur, group: me.group };
+        const first = !cur.group;
         saveProfile(next); setProfile(next);
         if (first && !localStorage.getItem("nc.teamSeen")) { try { localStorage.setItem("nc.teamSeen", "1"); } catch { /* ignore */ } setNotice(me.group); }
       }
     }
     return s;
-  }, []);
+  }, [adopt, lang]);
   useEffect(() => { if (ready) void refresh(profile); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // keep the phase fresh while someone sits on the home screen
   useEffect(() => {
@@ -121,17 +134,22 @@ export default function App() {
       )}
       {screen === "profile" && (
         <div className="app">
-          <ProfileScreen initial={profile} t={t} lang={lang} onClick={click}
+          <ProfileScreen key={loginNotice ? "login" : "edit"} initial={profile} t={t} lang={lang} onClick={click}
             locked={!!profile?.group && !!info && info.phase !== "open"}
-            onBack={profile ? () => setScreen("home") : undefined}
+            startSync={!!loginNotice} notice={loginNotice ?? undefined}
+            onBack={profile && !loginNotice ? () => setScreen("home") : undefined}
             onSave={async (p) => {
-              // the server is the source of truth for the team (it can refuse a change once the competition started)
+              // the server is the source of truth for the team (it can refuse a change once the competition started) and for the PIN
               const r = await saveProfileRemote(p);
+              if (r.code === "nickTaken" || r.code === "pin" || r.code === "locked") return { ok: false, code: r.code };
               const group = r.state?.group ?? (r.locked ? profile?.group : p.group) ?? p.group;
-              const next = { ...p, group };
-              saveProfile(next); setProfile(next); setScreen("home");
+              const next = { ...p, group, pin: r.pin ?? p.pin };
+              adopt(next, r.pin); setScreen("home");
               void refresh(next);
-            }} />
+              return { ok: true };
+            }}
+            onLogin={(p, issued) => { adopt(p, issued); setLoginNotice(null); setScreen("home"); void refresh(p); }}
+            onPin={(pin) => { if (profile) adopt({ ...profile, pin }); }} />
         </div>
       )}
       {screen === "board" && profile && <div className="app"><BoardScreen profile={profile} t={t} lang={lang} onBack={() => { click(); setScreen("home"); }} /></div>}
@@ -144,6 +162,7 @@ export default function App() {
           onSubmitted={() => void refresh(profile)}
           onHome={() => { click(); setScreen("home"); }} />
       )}
+      {pinModal && <PinModal nick={pinModal.nick} pin={pinModal.pin} t={t} onClick={click} onClose={() => setPinModal(null)} />}
       {notice && (
         <Modal onClose={() => setNotice(null)} label={t.teamYours}>
           <div style={{ fontSize: 64 }}>{TEAMS[notice as "nuts" | "fruits"].emoji}</div>

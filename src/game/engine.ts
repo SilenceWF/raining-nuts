@@ -1,12 +1,12 @@
 import {
-  W, H, BASKET_Y, BASKET_HALF_W, BASKET_MAX_SPEED, STUN_TIME, STUN_SPEED_FACTOR, COAL_PENALTY, GOLDEN_MULT,
+  W, H, BASKET_Y, BASKET_HALF_W, BASKET_MAX_SPEED, KEY_HOP, KEY_HOLD_DELAY, KEY_GLIDE, STUN_TIME, STUN_SPEED_FACTOR, COAL_PENALTY, GOLDEN_MULT,
   POOL_SIZE, TOTAL_ITEMS, ITEMS_PER_WAVE, WAVES, FOOD_BY_ID, FoodId, SNOW_STUN, COMBO_STEP, COMBO_MAX, comboMult,
 } from "./config";
 import { buildPool, PoolItem } from "./pool";
 import type { Skin } from "./config";
 import { STRIPES, TEAMS } from "./teams";
 import { getSprites, SpriteSet, SPRITE_LOGICAL } from "./sprites";
-import { Fx, FONT_DISPLAY, FONT_BODY, XMAS, bigText, drawSpeedLines, easeOutBack } from "./vfx";
+import { Fx, FONT_DISPLAY, FONT_BODY, XMAS, bigText, drawSpeedLines, easeOutBack, glowBlob } from "./vfx";
 import { Scene, GROUND_Y } from "./scene";
 import { AudioEngine } from "./audio";
 import { Lang, tr } from "./i18n";
@@ -93,6 +93,9 @@ export class Game {
   private scale = 1;
   private offX = 0; private offY = 0; private dprK = 1;
   private keys = new Set<string>();
+  private lastDir = 0; private keyHeld = 0;
+  // adaptive quality: if the device can't hold ~60 fps the combo flames / glow are toned down until it can again
+  private frameEma = 1 / 60; private slowT = 0; private fastT = 0; lite = false;
   private dragBase = 0; private dragStart = 0; private dragging = false;
   private ended = false;
   private smokeT = 0;
@@ -157,30 +160,53 @@ export class Game {
       else if (this.dragging) this.setTarget(this.dragBase + (lx(e) - this.dragStart) * 1.2);
     };
     const up = () => { this.dragging = false; };
+    const dirOf = (k: string) => (k === "arrowleft" || k === "a" ? -1 : k === "arrowright" || k === "d" ? 1 : 0);
     const kd = (e: KeyboardEvent) => {
-      this.keys.add(e.key.toLowerCase());
+      const k = e.key.toLowerCase();
+      this.keys.add(k);
       if (e.key === "Escape" && this.state === "playing") this.paused = !this.paused;
-      if (["arrowleft", "arrowright", " "].includes(e.key.toLowerCase())) e.preventDefault();
+      if (["arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
+      const dir = dirOf(k);
+      if (dir && !e.repeat && !this.paused) {   // a tap = one small hop; holding it on starts the glide (see updateBasket)
+        this.lastDir = dir; this.keyHeld = 0;
+        this.setTarget(this.bx + dir * KEY_HOP);
+      }
     };
-    const ku = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
+    const ku = (e: KeyboardEvent) => {
+      this.keys.delete(e.key.toLowerCase());
+      if (!dirOf(e.key.toLowerCase())) return;
+      const d = this.keyDir();
+      if (!d) { if (this.keyHeld > KEY_HOLD_DELAY) this.setTarget(this.bx); }   // let go while gliding → stop right here, no sliding (a quick tap finishes its hop)
+      else { this.lastDir = d; this.keyHeld = Math.max(this.keyHeld, KEY_HOLD_DELAY); }
+    };
+    const blur = () => { this.keys.clear(); this.setTarget(this.bx); };
     cv.addEventListener("pointerdown", down); cv.addEventListener("pointermove", move);
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-    window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
+    window.addEventListener("keydown", kd); window.addEventListener("keyup", ku); window.addEventListener("blur", blur);
     this.cleanup.push(() => {
       cv.removeEventListener("pointerdown", down); cv.removeEventListener("pointermove", move);
       cv.removeEventListener("pointerup", up); cv.removeEventListener("pointercancel", up);
-      window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
+      window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku); window.removeEventListener("blur", blur);
     });
   }
 
   // ── main frame ─────────────────────────────────────────────
   private frame(dt: number) {
     this.time += dt;
+    this.adaptQuality(dt);
     if (this.paused) { this.render(); return; }
     if (this.freeze > 0) { this.freeze -= dt; this.render(); return; }
     this.acc += dt;
     while (this.acc >= SIM_DT) { this.acc -= SIM_DT; this.step(SIM_DT); }
     this.render();
+  }
+
+  private adaptQuality(dt: number) {
+    if (this.paused || this.state === "countdown") return;
+    this.frameEma += (dt - this.frameEma) * 0.06;
+    if (this.frameEma > 0.024) { this.slowT += dt; this.fastT = 0; } else if (this.frameEma < 0.019) { this.fastT += dt; this.slowT = 0; }
+    if (!this.lite && this.slowT > 1.0) { this.lite = true; this.fx.fireCap = 36; }
+    else if (this.lite && this.fastT > 5) { this.lite = false; this.fx.fireCap = 90; }
   }
 
   private step(dt: number) {
@@ -237,8 +263,8 @@ export class Game {
     this.flameT -= dt;
     if (this.flameT > 0) return;
     const hot = this.comboTier === 2;
-    this.flameT = hot ? 0.016 : 0.045;
-    for (let i = 0; i < (hot ? 2 : 1); i++) {
+    this.flameT = (hot ? 0.016 : 0.045) * (this.lite ? 2 : 1);
+    for (let i = 0; i < (hot && !this.lite ? 2 : 1); i++) {
       const side = Math.random() < 0.5 ? -1 : 1;
       this.fx.add({
         kind: "cfire", color: hot ? "blue" : "gold",
@@ -271,11 +297,22 @@ export class Game {
   }
 
   // ── basket ─────────────────────────────────────────────────
+  /** -1 / 0 / 1 from the held keys (the most recent one wins when both are down) */
+  private keyDir(): number {
+    const L = this.keys.has("arrowleft") || this.keys.has("a"), R = this.keys.has("arrowright") || this.keys.has("d");
+    return L === R ? (L ? this.lastDir : 0) : R ? 1 : -1;
+  }
+
   private updateBasket(dt: number) {
-    let target = this.target;
-    const L = this.keys.has("arrowleft") || this.keys.has("a");
-    const R = this.keys.has("arrowright") || this.keys.has("d");
-    if (L !== R) { target = this.bx + (R ? 600 : -600); this.target = Math.max(BASKET_HALF_W, Math.min(W - BASKET_HALF_W, target)); target = this.target; }
+    const dir = this.keyDir();
+    if (dir) {
+      this.keyHeld += dt;
+      if (this.keyHeld > KEY_HOLD_DELAY) {      // held: glide, with the target never far ahead of the basket
+        const nt = this.target + dir * KEY_GLIDE * dt;
+        this.setTarget(dir > 0 ? Math.min(nt, this.bx + 40) : Math.max(nt, this.bx - 40));
+      }
+    }
+    const target = this.target;
     this.stun = Math.max(0, this.stun - dt);
     if (this.ice > 0) {
       this.ice = Math.max(0, this.ice - dt);
@@ -586,12 +623,11 @@ export class Game {
 
     this.drawBasket(c, bx, y);
     c.restore();
-    if (this.comboTier) {
+    if (this.comboTier && !this.lite) {
       const hot = this.comboTier === 2, p = 0.75 + 0.25 * Math.sin(this.time * 16);
       c.save(); c.globalCompositeOperation = "lighter";
-      const g = c.createRadialGradient(bx, y + 10, 8, bx, y + 10, hot ? 110 : 80);
-      g.addColorStop(0, hot ? `rgba(120,210,255,${0.45 * p})` : `rgba(255,190,60,${0.32 * p})`); g.addColorStop(1, "rgba(0,0,0,0)");
-      c.fillStyle = g; c.beginPath(); c.arc(bx, y + 10, hot ? 110 : 80, 0, 7); c.fill(); c.restore();
+      const r = hot ? 110 : 80;
+      c.globalAlpha = p; c.drawImage(glowBlob(hot, true), bx - r, y + 10 - r, r * 2, r * 2); c.restore();
     }
 
     // ice block

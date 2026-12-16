@@ -15,7 +15,7 @@ export default function EndScreen({ profile, result, t, lang, audio, onAgain, on
 }) {
   const [res, setRes] = useState<SubmitResult | null>(null);
   const [boards, setBoards] = useState<Boards | null>(null);
-  const [refused, setRefused] = useState<"notFinalist" | "noRuns" | "closed" | "invalid" | null>(null);
+  const [refused, setRefused] = useState<"notFinalist" | "noRuns" | "closed" | "invalid" | "auth" | null>(null);
   const [state, setState] = useState<BoardState>("loading");
   const [shown, setShown] = useState(0);
   const [queued, setQueued] = useState(false);
@@ -82,7 +82,7 @@ export default function EndScreen({ profile, result, t, lang, audio, onAgain, on
   const isFinal = res?.board === "final";
   const noMore = refused !== null || res?.runsLeft === 0 || res?.phase === "finished";
   const runsChip = res?.runsLeft == null ? "" : res.runsLeft === 0 ? t.noRunsMsg : res.runsLeft === 1 ? t.runLeft : t.runsLeft.replace("{n}", String(res.runsLeft));
-  const refusedMsg = refused === "noRuns" ? t.noRunsMsg : refused === "notFinalist" ? t.notFinalistMsg : refused === "closed" ? t.closedMsg : refused ? t.offline : "";
+  const refusedMsg = refused === "noRuns" ? t.noRunsMsg : refused === "notFinalist" ? t.notFinalistMsg : refused === "closed" ? t.closedMsg : refused === "auth" ? t.authMsg : refused ? t.offline : "";
   const great = !!res && (res.place <= 3 || res.personalBest);
   return (
     <>
