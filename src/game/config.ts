@@ -12,41 +12,61 @@ export const W = 450;
 export const H = 800;
 
 export type FoodId =
-  | "peanut" | "banana" | "walnut" | "hazelnut" | "almond" | "apricot" | "kiwi" | "mix"
-  | "brazil" | "cashew" | "fig" | "mango" | "pecan" | "pistachio" | "macadamia";
+  | "peanut" | "walnut" | "hazelnut" | "almond" | "brazil" | "cashew" | "pecan" | "pistachio" | "macadamia"
+  | "banana" | "raisin" | "cranberry" | "apricot" | "kiwi" | "fig" | "mango" | "date" | "mix";
+
+/** The two teams. A team only gets its own kind of item in qualifying; the final mixes both. */
+export type Group = "nuts" | "fruits";
+export type Skin = Group | "mixed";
+export const GROUPS: Group[] = ["nuts", "fruits"];
+export const isGroup = (v: unknown): v is Group => v === "nuts" || v === "fruits";
 
 export interface FoodDef {
   id: FoodId;
   points: number;
-  /** how many of this food are inside the pool (rarer = worth more) */
-  count: number;
   kind: "nut" | "dried";
+  tier: number;
   name: { en: string; el: string };
 }
 
-// Points follow value / rarity: cheap & common = few points, premium & rare = many points.
-export const FOODS: FoodDef[] = [
-  { id: "peanut",    points: 10, count: 20, kind: "nut",   name: { en: "Peanut",       el: "Φιστίκι" } },
-  { id: "banana",    points: 10, count: 14, kind: "dried", name: { en: "Dried banana", el: "Αποξ. μπανάνα" } },
-  { id: "walnut",    points: 15, count: 14, kind: "nut",   name: { en: "Walnut",       el: "Καρύδι" } },
-  { id: "hazelnut",  points: 15, count: 14, kind: "nut",   name: { en: "Hazelnut",     el: "Φουντούκι" } },
-  { id: "almond",    points: 20, count: 13, kind: "nut",   name: { en: "Almond",       el: "Αμύγδαλο" } },
-  { id: "apricot",   points: 20, count: 11, kind: "dried", name: { en: "Apricot",      el: "Βερίκοκο" } },
-  { id: "kiwi",      points: 20, count: 11, kind: "dried", name: { en: "Kiwi",         el: "Ακτινίδιο" } },
-  { id: "mix",       points: 20, count: 9, kind: "dried", name: { en: "Fruit mix",    el: "Μείγμα φρούτων" } },
-  { id: "brazil",    points: 25, count: 11, kind: "nut",   name: { en: "Brazil nut",   el: "Καρύδι Βραζιλίας" } },
-  { id: "cashew",    points: 25, count: 9, kind: "nut",   name: { en: "Cashew",       el: "Κάσιους" } },
-  { id: "fig",       points: 25, count: 8, kind: "dried", name: { en: "Fig",          el: "Σύκο" } },
-  { id: "mango",     points: 30, count: 8, kind: "dried", name: { en: "Mango",        el: "Μάνγκο" } },
-  { id: "pecan",     points: 35, count: 6, kind: "nut",   name: { en: "Pecan",        el: "Πεκάν" } },
-  { id: "pistachio", points: 40, count: 6, kind: "nut",   name: { en: "Pistachio",    el: "Φιστίκι Αιγίνης" } },
-  { id: "macadamia", points: 50, count: 6, kind: "nut",   name: { en: "Macadamia",    el: "Μακαντέμια" } },
+// ── The value ladder ─────────────────────────────────────────
+// Every team pool has EXACTLY the same ladder (same points, same counts); only the picture differs.
+// That keeps a Team Nuts score and a Team Fruits score directly comparable, and the mixed final just as fair.
+// Cheap & common = few points, premium & rare = many points.
+export interface Tier { points: number; count: number; nut: FoodId; fruit: FoodId }
+export const TIERS: Tier[] = [
+  { points: 10, count: 38, nut: "peanut",    fruit: "banana" },
+  { points: 15, count: 22, nut: "walnut",    fruit: "raisin" },
+  { points: 15, count: 22, nut: "hazelnut",  fruit: "cranberry" },
+  { points: 20, count: 22, nut: "almond",    fruit: "apricot" },
+  { points: 25, count: 14, nut: "brazil",    fruit: "kiwi" },
+  { points: 25, count: 12, nut: "cashew",    fruit: "fig" },
+  { points: 35, count: 10, nut: "pecan",     fruit: "mango" },
+  { points: 40, count: 10, nut: "pistachio", fruit: "date" },
+  { points: 50, count: 10, nut: "macadamia", fruit: "mix" },
 ];
 
+const N = (en: string, el: string) => ({ en, el });
+const NAMES: Record<FoodId, { en: string; el: string }> = {
+  peanut: N("Peanut", "Φιστίκι"), walnut: N("Walnut", "Καρύδι"), hazelnut: N("Hazelnut", "Φουντούκι"), almond: N("Almond", "Αμύγδαλο"),
+  brazil: N("Brazil nut", "Καρύδι Βραζιλίας"), cashew: N("Cashew", "Κάσιους"), pecan: N("Pecan", "Πεκάν"),
+  pistachio: N("Pistachio", "Φιστίκι Αιγίνης"), macadamia: N("Macadamia", "Μακαντέμια"),
+  banana: N("Dried banana", "Αποξ. μπανάνα"), raisin: N("Raisins", "Σταφίδες"), cranberry: N("Cranberries", "Κράνμπερι"),
+  apricot: N("Apricot", "Βερίκοκο"), kiwi: N("Kiwi", "Ακτινίδιο"), fig: N("Fig", "Σύκο"), mango: N("Mango", "Μάνγκο"),
+  date: N("Date", "Χουρμάς"), mix: N("Fruit mix", "Μείγμα φρούτων"),
+};
+
+export const FOODS: FoodDef[] = TIERS.flatMap((t, i) => [
+  { id: t.nut, points: t.points, kind: "nut" as const, tier: i, name: NAMES[t.nut] },
+  { id: t.fruit, points: t.points, kind: "dried" as const, tier: i, name: NAMES[t.fruit] },
+]);
 export const FOOD_BY_ID = Object.fromEntries(FOODS.map((f) => [f.id, f])) as Record<FoodId, FoodDef>;
+/** the foods a given pool shows (used by the "points" legend) */
+export const foodsFor = (skin: Skin): FoodDef[] =>
+  FOODS.filter((f) => skin === "mixed" || (skin === "nuts") === (f.kind === "nut")).sort((a, b) => b.points - a.points);
 
 // ── The pool ─────────────────────────────────────────────────
-// POOL_SIZE counts only the FOODS ("items left" in the HUD). Coals and snowballs are hazards on top.
+// POOL_SIZE counts only the foods ("items left" in the HUD). Coals and snowballs are hazards on top.
 export const WAVES = 8;
 export const FOODS_PER_WAVE = 20;
 export const POOL_SIZE = WAVES * FOODS_PER_WAVE;      // 160 foods
@@ -81,7 +101,7 @@ export const SNOW_STUN = 0.75;        // seconds the basket is frozen solid by a
 
 /** Hard upper bound for a legit score (every food at max combo, all goldens counted first). */
 export const MAX_SCORE = (() => {
-  const sum = FOODS.reduce((a, f) => a + f.points * f.count, 0);
+  const sum = TIERS.reduce((a, t) => a + t.points * t.count, 0);
   return Math.ceil(sum * COMBO_MAX * Math.pow(GOLDEN_MULT, GOLDEN_COUNT)) + 50;
 })();
 

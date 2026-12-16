@@ -1,16 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Dict, Lang } from "@/game/i18n";
-import { FOODS, COAL_PENALTY, GOLDEN_MULT, POOL_SIZE, GOLDEN_COUNT, SNOW_STUN, COMBO_STEP, COMBO_INC, COMBO_MAX } from "@/game/config";
+import { foodsFor, FOODS, COAL_PENALTY, GOLDEN_MULT, POOL_SIZE, GOLDEN_COUNT, SNOW_STUN, COMBO_STEP, COMBO_INC, COMBO_MAX } from "@/game/config";
 import { spriteDataUrl } from "@/game/sprites";
-import { fetchPrize, PrizeSetting, Profile } from "@/lib/client";
+import { fetchPrize, PrizeSetting, Profile, StateResponse } from "@/lib/client";
+import { skinFor } from "@/game/teams";
+import { TeamBadge } from "./Team";
 import Avatar from "./Avatar";
 import QrModal from "./QrModal";
 
 const FLOAT = ["macadamia", "pistachio", "mango", "cashew", "fig", "almond"] as const;
 
-export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
-  profile: Profile; t: Dict; lang: Lang; onPlay: () => void; onBoard: () => void; onProfile: () => void;
+export default function Home({ profile, t, lang, info, onPlay, onBoard, onProfile }: {
+  profile: Profile; t: Dict; lang: Lang; info: StateResponse | null; onPlay: () => void; onBoard: () => void; onProfile: () => void;
 }) {
   const [imgs, setImgs] = useState<Record<string, string>>({});
   const [qr, setQr] = useState(false);
@@ -22,7 +24,14 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
     m.gold = spriteDataUrl("almond", true);
     setImgs(m);
   }, []);
-  const sorted = [...FOODS].sort((a, b) => b.points - a.points);
+  const group = info?.me?.group ?? profile.group ?? null;
+  const skin = skinFor(info?.phase, group);
+  const sorted = foodsFor(skin);
+  const me = info?.me ?? null;
+  const phaseLine = !info ? "" : info.phase === "open" ? t.phaseOpen : info.phase === "qualifying" ? t.phaseQual : info.phase === "final" ? t.phaseFinal : t.phaseDone;
+  const runs = me?.runsLeft == null ? "" : me.runsLeft === 1 ? t.runLeft : t.runsLeft.replace("{n}", String(me.runsLeft));
+  const blocked = !!me && !me.canPlay;
+  const blockMsg = me?.reason === "noRuns" ? t.noRunsMsg : me?.reason === "notFinalist" ? t.notFinalistMsg : me?.reason === "closed" ? t.closedMsg : "";
   const num = (n: number) => String(n).replace(".", lang === "el" ? "," : ".");
   const mult = num(GOLDEN_MULT);
   return (
@@ -42,6 +51,7 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
         <div style={{ minWidth: 0 }}>
           <div className="hello">{t.hello},</div>
           <div className="nick display">{profile.nickname}</div>
+          <TeamBadge group={group} lang={lang} />
         </div>
       </div>
 
@@ -49,8 +59,17 @@ export default function Home({ profile, t, lang, onPlay, onBoard, onProfile }: {
         <div className="prize" role="note"><span className="gift">🎁</span><b>{lang === "el" ? prize.el : prize.en}</b></div>
       )}
 
+      {phaseLine && (
+        <div className={`phase ph-${info!.phase}`} role="status">
+          <b>{phaseLine}</b>{runs && <span>{runs}</span>}
+          {me?.finalist && info!.phase === "final" && <span>⭐ {t.qualified}</span>}
+        </div>
+      )}
+      {info?.phase === "final" && !blocked && <div className="note" style={{ textAlign: "center" }}>{t.finalMix}</div>}
+
       <div className="menu">
-        <button className="btn big" onClick={onPlay}>▶ {t.play}</button>
+        <button className="btn big" disabled={blocked} onClick={onPlay}>{blocked ? "🔒" : "▶"} {t.play}</button>
+        {blocked && blockMsg && <div className="blockmsg">{blockMsg}</div>}
         <div className="row">
           <button className="btn ghost" onClick={onBoard}>🏆 {t.leaderboard}</button>
           <button className="btn ghost" onClick={onProfile}>📸 {t.editProfile}</button>

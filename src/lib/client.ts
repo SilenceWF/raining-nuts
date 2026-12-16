@@ -1,8 +1,11 @@
 "use client";
-import type { Entry, SubmitResult, ProfileInfo } from "./server/store";
+import type { Group } from "@/game/config";
+import type { Entry } from "./server/store";
+import type { Boards, PlayerState, StateResponse, SubmitResult, Phase } from "./server/competition";
 
-export type { Entry, SubmitResult, ProfileInfo };
-export interface Profile { nickname: string; avatar: string | null }
+export type { Entry, SubmitResult, Boards, PlayerState, StateResponse, Phase, Group };
+export interface Profile { nickname: string; avatar: string | null; group?: Group }
+export interface ProfileInfo { nick: string; avatar: string | null; best: number | null; place: number | null; group: Group | null }
 
 const P_KEY = "nc.profile";
 const PENDING_KEY = "nc.pending";
@@ -19,7 +22,7 @@ export function loadProfile(): Profile | null {
 }
 export function saveProfile(p: Profile) { try { localStorage.setItem(P_KEY, JSON.stringify(p)); } catch { /* ignore */ } }
 
-export async function fetchBoard(): Promise<{ top: Entry[]; total: number; storage: string; persistent: boolean }> {
+export async function fetchBoard(): Promise<Boards> {
   const r = await fetch("/api/leaderboard", { cache: "no-store" });
   if (!r.ok) throw new Error("board " + r.status);
   return r.json();
@@ -33,6 +36,23 @@ export async function lookupProfile(nick: string): Promise<ProfileInfo | null> {
   return r.json();
 }
 
+/** Phase, team, runs left and "may I play?" for one player (never throws – null when the server can't be reached). */
+export async function fetchState(nick: string | null): Promise<StateResponse | null> {
+  try {
+    const r = await fetch("/api/state" + (nick ? "?nick=" + encodeURIComponent(nick) : ""), { cache: "no-store" });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+/** Saves nickname / selfie / team on the server. `locked` = the team couldn't be changed because the competition started. */
+export async function saveProfileRemote(p: Profile): Promise<{ state: PlayerState | null; locked: boolean }> {
+  try {
+    const r = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nickname: p.nickname, avatar: p.avatar, group: p.group }) });
+    if (r.status === 409) return { state: null, locked: true };
+    return { state: r.ok ? await r.json() : null, locked: false };
+  } catch { return { state: null, locked: false }; }
+}
+
 export interface PrizeSetting { enabled: boolean; en: string; el: string }
 /** Event settings set in the admin dashboard (prize line on/off + text). Never throws. */
 export async function fetchPrize(): Promise<PrizeSetting | null> {
@@ -43,12 +63,21 @@ export async function fetchPrize(): Promise<PrizeSetting | null> {
   } catch { return null; }
 }
 
+/** The server refused the run on purpose (no runs left, not a finalist, event over) – retrying won't help. */
+export class ScoreRefused extends Error {
+  constructor(public reason: "notFinalist" | "noRuns" | "closed" | "invalid") { super("score refused: " + reason); }
+}
+
 export async function postScore(p: Profile, score: number): Promise<SubmitResult> {
   const r = await fetch("/api/score", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nickname: p.nickname, avatar: p.avatar, score }),
+    body: JSON.stringify({ nickname: p.nickname, avatar: p.avatar, score, group: p.group }),
   });
+  if (r.status === 403 || r.status === 400) {
+    const d = (await r.json().catch(() => ({}))) as { reason?: "notFinalist" | "noRuns" | "closed" };
+    throw new ScoreRefused(d.reason ?? "invalid");
+  }
   if (!r.ok) throw new Error("score " + r.status);
   return r.json();
 }
@@ -67,7 +96,7 @@ export async function flushPending() {
     const list: Pending[] = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]");
     if (!list.length) return;
     const left: Pending[] = [];
-    for (const p of list) { try { await postScore(p.profile, p.score); } catch { left.push(p); } }
+    for (const p of list) { try { await postScore(p.profile, p.score); } catch (e) { if (!(e instanceof ScoreRefused)) left.push(p); } }
     localStorage.setItem(PENDING_KEY, JSON.stringify(left));
   } catch { /* ignore */ }
 }

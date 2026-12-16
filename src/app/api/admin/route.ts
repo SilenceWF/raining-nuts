@@ -4,7 +4,11 @@ import {
   ADMIN_USER, COOKIE, SESSION_SECONDS, checkToken, getSettings, isConfigured, makeToken, passwordProblem,
   saveSettings, setPassword, verifyPassword,
 } from "@/lib/server/admin";
-import { bumpFail, clearFails, failCount, getTop, persistent, removePlayer, resetBoard } from "@/lib/server/store";
+import { bumpFail, clearFails, failCount, persistent } from "@/lib/server/store";
+import {
+  advance, backPhase, getComp, listPlayers, previewFinalists, removePlayer, resetEverything, resetScores, saveComp, setPlayerGroup, shuffleTeams,
+} from "@/lib/server/competition";
+import { isGroup } from "@/game/config";
 
 export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -24,8 +28,8 @@ export async function GET() {
     const authed = configured && (await checkToken((await cookies()).get(COOKIE)?.value));
     const base = { user: ADMIN_USER, configured, authed, persistent };
     if (!authed) return json(base);
-    const [{ top, total }, settings] = await Promise.all([getTop(500), getSettings()]);
-    return json({ ...base, players: top, total, settings });
+    const [players, settings, comp, preview] = await Promise.all([listPlayers(), getSettings(), getComp(), previewFinalists()]);
+    return json({ ...base, players: players.slice(0, 600), total: players.length, settings, comp, preview });
   } catch {
     return json({ error: "storage unavailable" }, 503);
   }
@@ -87,7 +91,28 @@ export async function POST(req: Request) {
         return json({ ok: true });
       case "resetBoard":
         if (b.confirm !== "RESET") return json({ error: 'Type RESET to confirm.' }, 400);
-        await resetBoard();
+        await resetEverything();
+        return json({ ok: true });
+      case "resetScores":
+        if (b.confirm !== "RESET") return json({ error: 'Type RESET to confirm.' }, 400);
+        await resetScores();
+        return json({ ok: true });
+      case "saveCompetition":
+        return json({ ok: true, comp: await saveComp((b.comp ?? {}) as Record<string, unknown>) });
+      case "startCompetition": case "startFinal": case "endFinal": {
+        const r = await advance(action, b.fresh === true);
+        return r.ok ? json(r) : json({ error: r.error }, 409);
+      }
+      case "backPhase": {
+        const r = await backPhase();
+        return r.ok ? json(r) : json({ error: r.error }, 409);
+      }
+      case "setGroup":
+        if (typeof b.key !== "string" || !isGroup(b.group)) return json({ error: "key and team required" }, 400);
+        return (await setPlayerGroup(b.key, b.group)) ? json({ ok: true }) : json({ error: "unknown player" }, 404);
+      case "shuffleTeams":
+        if ((await getComp()).phase !== "open") return json({ error: "Teams are locked." }, 409);
+        await shuffleTeams();
         return json({ ok: true });
       default:
         return json({ error: "unknown action" }, 400);

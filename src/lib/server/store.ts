@@ -1,30 +1,38 @@
-// Leaderboard storage.
+// Storage layer.
 //  • Production: Upstash Redis through its REST API (works on Vercel Edge/Node, no extra deps).
-//  • Local dev / no env vars: in-memory fallback (resets on restart – fine for testing).
+//  • Local dev / no env vars: a tiny in-memory implementation of the SAME handful of Redis commands
+//    (resets on restart – fine for testing). All game logic is written once against `exec()`.
 //
 // Data model
-//   ZSET  nc:lb        member = nickname key (lowercase)   score = score + tiny time-based tie-break
-//   HASH  nc:profiles  field  = nickname key               value = JSON {nick, avatar}
+//   ZSET  nc:lb            overall qualifying board  member = nickname key (lowercase)  score = score + tiny time tie-break
+//   ZSET  nc:lb:nuts|fruits  the same scores, split per team
+//   ZSET  nc:final         final board (finalists only)
+//   HASH  nc:profiles      field = nickname key   value = JSON {nick, avatar, group}
+//   HASH  nc:finalists     field = nickname key   value = team
+//   HASH  nc:att           field = "q:<key>" | "f:<key>"   value = runs played in that phase
+//   HASH  nc:settings / nc:admin   see competition.ts / admin.ts
 
-export interface Entry { rank: number; nick: string; avatar: string | null; score: number; key: string }
-export interface ProfileInfo { nick: string; avatar: string | null; best: number | null; place: number | null }
-export interface SubmitResult {
-  place: number;          // place of the player's BEST score on the board
-  best: number;           // player's best score (after this submit)
-  personalBest: boolean;  // true if this run replaced the previous best
-  total: number;          // players on the board
-  top: Entry[];
-  storage: "redis" | "memory";
-  persistent: boolean;    // false → scores live in server memory only and WILL be lost
-}
+import type { Group } from "@/game/config";
 
-const LB = "nc:lb";
-const PROF = "nc:profiles";
+export interface Entry { rank: number; nick: string; avatar: string | null; score: number; key: string; group: Group | null }
+
+export type Cmd = (string | number)[];
+
+export const K = {
+  LB: "nc:lb",
+  LB_G: { nuts: "nc:lb:nuts", fruits: "nc:lb:fruits" } as Record<Group, string>,
+  FINAL: "nc:final",
+  PROF: "nc:profiles",
+  FINALISTS: "nc:finalists",
+  ATT: "nc:att",
+  SETTINGS: "nc:settings",
+  MIG: "nc:mig:groups",
+};
+
 const TIE_BASE = 4e12;
-
-const composite = (score: number, ts: number) => score + (TIE_BASE - ts) / 1e13; // earlier = slightly higher
-const scoreOf = (c: number) => Math.floor(c);
-
+/** earlier = slightly higher */
+export const composite = (score: number, ts: number) => score + (TIE_BASE - ts) / 1e13;
+export const scoreOf = (c: number) => Math.floor(c);
 export const keyOf = (nick: string) => nick.normalize("NFKC").trim().toLowerCase();
 
 // ───────────────────────── Redis (Upstash REST) ─────────────────────────
@@ -33,8 +41,9 @@ const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TO
 export const hasRedis = !!(URL_ && TOKEN);
 /** On Vercel the in-memory fallback is wiped on every cold start / per instance, so it is NOT permanent. */
 export const persistent = hasRedis;
+export const storageName: "redis" | "memory" = hasRedis ? "redis" : "memory";
 
-async function redis(cmds: (string | number)[][]): Promise<unknown[]> {
+async function redis(cmds: Cmd[]): Promise<unknown[]> {
   const res = await fetch(`${URL_}/pipeline`, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
@@ -49,129 +58,106 @@ async function redis(cmds: (string | number)[][]): Promise<unknown[]> {
   });
 }
 
-async function redisTop(n: number): Promise<Entry[]> {
-  const [flat] = (await redis([["ZRANGE", LB, 0, n - 1, "REV", "WITHSCORES"]])) as [string[]];
-  const keys: string[] = [], scores: number[] = [];
-  for (let i = 0; i < (flat?.length ?? 0); i += 2) { keys.push(flat[i]); scores.push(scoreOf(parseFloat(flat[i + 1]))); }
-  if (!keys.length) return [];
-  const [profs] = (await redis([["HMGET", PROF, ...keys]])) as [(string | null)[]];
-  return keys.map((k, i) => {
-    let p: { nick?: string; avatar?: string | null } = {};
-    try { p = JSON.parse(profs[i] ?? "{}"); } catch { /* ignore */ }
-    return { rank: i + 1, key: k, nick: p.nick ?? k, avatar: p.avatar ?? null, score: scores[i] };
-  });
-}
+// ───────────────────────── in-memory Redis subset ─────────────────────────
+interface Db { z: Map<string, Map<string, number>>; h: Map<string, Map<string, string>>; s: Map<string, { v: string; exp: number }> }
+const g = globalThis as unknown as { __ncDb?: Db };
+const db: Db = (g.__ncDb ??= { z: new Map(), h: new Map(), s: new Map() });
 
-async function redisSubmit(nick: string, avatar: string | null, score: number): Promise<SubmitResult> {
-  const key = keyOf(nick);
-  const [prevRaw] = (await redis([["ZSCORE", LB, key]])) as [string | null];
-  const prev = prevRaw == null ? null : scoreOf(parseFloat(prevRaw));
-  const personalBest = prev === null || score > prev;
-  const best = personalBest ? score : (prev as number);
-  const writes: (string | number)[][] = [["HSET", PROF, key, JSON.stringify({ nick, avatar })]];
-  if (personalBest) writes.push(["ZADD", LB, composite(score, Date.now()), key]);
-  await redis(writes);
-  const [higher, total] = (await redis([["ZCOUNT", LB, String(best + 1), "+inf"], ["ZCARD", LB]])) as [number, number];
-  return { place: higher + 1, best, personalBest, total, top: await redisTop(10), storage: "redis", persistent: true };
-}
+const zset = (k: string) => { let m = db.z.get(k); if (!m) db.z.set(k, (m = new Map())); return m; };
+const hash = (k: string) => { let m = db.h.get(k); if (!m) db.h.set(k, (m = new Map())); return m; };
+const bound = (v: string | number) => (v === "+inf" ? Infinity : v === "-inf" ? -Infinity : Number(v));
 
-// ───────────────────────── In-memory fallback ─────────────────────────
-interface Mem { players: Map<string, { nick: string; avatar: string | null; comp: number }>; kv?: Map<string, Record<string, string>>; fails?: { n: number; until: number } }
-const g = globalThis as unknown as { __ncMem?: Mem };
-const mem: Mem = (g.__ncMem ??= { players: new Map() });
-mem.kv ??= new Map();
-
-function memTop(n: number): Entry[] {
-  return [...mem.players.entries()]
-    .sort((a, b) => b[1].comp - a[1].comp)
-    .slice(0, n)
-    .map(([k, v], i) => ({ rank: i + 1, key: k, nick: v.nick, avatar: v.avatar, score: scoreOf(v.comp) }));
-}
-function memSubmit(nick: string, avatar: string | null, score: number): SubmitResult {
-  const key = keyOf(nick);
-  const cur = mem.players.get(key);
-  const prev = cur ? scoreOf(cur.comp) : null;
-  const personalBest = prev === null || score > prev;
-  if (personalBest) mem.players.set(key, { nick, avatar, comp: composite(score, Date.now()) });
-  else if (cur) mem.players.set(key, { ...cur, nick, avatar });
-  const best = personalBest ? score : (prev as number);
-  const higher = [...mem.players.values()].filter((p) => scoreOf(p.comp) > best).length;
-  return { place: higher + 1, best, personalBest, total: mem.players.size, top: memTop(10), storage: "memory", persistent: false };
-}
-
-async function redisProfile(nick: string): Promise<ProfileInfo | null> {
-  const key = keyOf(nick);
-  const [raw, sc] = (await redis([["HGET", PROF, key], ["ZSCORE", LB, key]])) as [string | null, string | null];
-  if (!raw && sc == null) return null;
-  let p: { nick?: string; avatar?: string | null } = {};
-  try { p = JSON.parse(raw ?? "{}"); } catch { /* ignore */ }
-  const best = sc == null ? null : scoreOf(parseFloat(sc));
-  let place: number | null = null;
-  if (best !== null) { const [higher] = (await redis([["ZCOUNT", LB, String(best + 1), "+inf"]])) as [number]; place = higher + 1; }
-  return { nick: p.nick ?? nick, avatar: p.avatar ?? null, best, place };
-}
-function memProfile(nick: string): ProfileInfo | null {
-  const cur = mem.players.get(keyOf(nick));
-  if (!cur) return null;
-  const best = scoreOf(cur.comp);
-  return { nick: cur.nick, avatar: cur.avatar, best, place: [...mem.players.values()].filter((p) => scoreOf(p.comp) > best).length + 1 };
-}
-
-// ───────────────────────── public API ─────────────────────────
-export async function getTop(n = 10): Promise<{ top: Entry[]; total: number; storage: "redis" | "memory"; persistent: boolean }> {
-  if (hasRedis) {
-    const [top, [total]] = await Promise.all([redisTop(n), redis([["ZCARD", LB]])]);
-    return { top, total: Number(total) || 0, storage: "redis", persistent: true };
+function memCmd(cmd: Cmd): unknown {
+  const [op, key, ...a] = cmd as [string, string, ...(string | number)[]];
+  switch (op.toUpperCase()) {
+    case "ZADD": zset(key).set(String(a[1]), Number(a[0])); return 1;
+    case "ZSCORE": { const v = db.z.get(key)?.get(String(a[0])); return v === undefined ? null : String(v); }
+    case "ZREM": { const z = db.z.get(key); let n = 0; for (const m of a) if (z?.delete(String(m))) n++; return n; }
+    case "ZCARD": return db.z.get(key)?.size ?? 0;
+    case "ZCOUNT": {
+      const lo = bound(a[0]), hi = bound(a[1]);
+      let n = 0; for (const v of db.z.get(key)?.values() ?? []) if (v >= lo && v <= hi) n++;
+      return n;
+    }
+    case "ZRANGE": { // only the form we use: ZRANGE key start stop REV WITHSCORES
+      const rows = [...(db.z.get(key) ?? [])].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? 1 : -1));
+      const start = Number(a[0]), stop = Number(a[1]);
+      const part = rows.slice(start, stop < 0 ? undefined : stop + 1);
+      return part.flatMap(([m, s]) => [m, String(s)]);
+    }
+    case "HSET": { const h = hash(key); let n = 0; for (let i = 0; i < a.length; i += 2) { if (!h.has(String(a[i]))) n++; h.set(String(a[i]), String(a[i + 1])); } return n; }
+    case "HGET": return db.h.get(key)?.get(String(a[0])) ?? null;
+    case "HMGET": return a.map((f) => db.h.get(key)?.get(String(f)) ?? null);
+    case "HGETALL": return [...(db.h.get(key) ?? [])].flat();
+    case "HDEL": { const h = db.h.get(key); let n = 0; for (const f of a) if (h?.delete(String(f))) n++; return n; }
+    case "HINCRBY": { const h = hash(key); const v = (Number(h.get(String(a[0]))) || 0) + Number(a[1]); h.set(String(a[0]), String(v)); return v; }
+    case "DEL": { let n = 0; for (const k of [key, ...a.map(String)]) { if (db.z.delete(k)) n++; if (db.h.delete(k)) n++; if (db.s.delete(k)) n++; } return n; }
+    case "GET": { const e = db.s.get(key); if (!e || (e.exp && e.exp < Date.now())) return null; return e.v; }
+    case "SET": db.s.set(key, { v: String(a[0]), exp: 0 }); return "OK";
+    case "INCR": { const e = db.s.get(key); const live = e && (!e.exp || e.exp > Date.now()); const v = (live ? Number(e!.v) || 0 : 0) + 1; db.s.set(key, { v: String(v), exp: live ? e!.exp : 0 }); return v; }
+    case "EXPIRE": { const e = db.s.get(key); if (e && !e.exp) e.exp = Date.now() + Number(a[0]) * 1000; return e ? 1 : 0; }
+    default: throw new Error("memory store: unsupported command " + op);
   }
-  return { top: memTop(n), total: mem.players.size, storage: "memory", persistent: false };
 }
 
-export async function submitScore(nick: string, avatar: string | null, score: number): Promise<SubmitResult> {
-  return hasRedis ? redisSubmit(nick, avatar, score) : memSubmit(nick, avatar, score);
+/** Runs a pipeline of Redis commands (Upstash in production, in-memory subset locally). */
+export async function exec(cmds: Cmd[]): Promise<unknown[]> {
+  if (hasRedis) return redis(cmds);
+  return cmds.map(memCmd);
 }
+export async function run<T = unknown>(cmd: Cmd): Promise<T> { return (await exec([cmd]))[0] as T; }
 
-export async function getProfile(nick: string): Promise<ProfileInfo | null> {
-  return hasRedis ? redisProfile(nick) : memProfile(nick);
-}
-
-// ───────────────────────── admin helpers ─────────────────────────
-// Small hashes used for admin credentials (nc:admin) and event settings (nc:settings).
+// ───────────────────────── small helpers ─────────────────────────
 export async function hgetall(name: string): Promise<Record<string, string>> {
-  if (!hasRedis) return { ...(mem.kv!.get(name) ?? {}) };
-  const [flat] = (await redis([["HGETALL", name]])) as [string[] | null];
+  const flat = (await run<string[] | null>(["HGETALL", name])) ?? [];
   const out: Record<string, string> = {};
-  for (let i = 0; i < (flat?.length ?? 0); i += 2) out[flat![i]] = flat![i + 1];
+  for (let i = 0; i < flat.length; i += 2) out[flat[i]] = flat[i + 1];
   return out;
 }
 export async function hset(name: string, obj: Record<string, string>) {
-  if (!hasRedis) { mem.kv!.set(name, { ...(mem.kv!.get(name) ?? {}), ...obj }); return; }
-  await redis([["HSET", name, ...Object.entries(obj).flat()]]);
+  const f = Object.entries(obj).flat();
+  if (f.length) await run(["HSET", name, ...f]);
 }
-export async function removePlayer(key: string) {
-  if (!hasRedis) { mem.players.delete(key); return; }
-  await redis([["ZREM", LB, key], ["HDEL", PROF, key]]);
+
+export interface Profile { nick: string; avatar: string | null; group: Group | null }
+export function parseProfile(raw: string | null | undefined, fallbackNick: string): Profile {
+  let p: { nick?: string; avatar?: string | null; group?: string } = {};
+  try { p = JSON.parse(raw ?? "{}"); } catch { /* ignore */ }
+  return { nick: p.nick ?? fallbackNick, avatar: p.avatar ?? null, group: p.group === "nuts" || p.group === "fruits" ? p.group : null };
 }
-/** wipe every score + profile (the admin account and settings are kept) */
-export async function resetBoard() {
-  if (!hasRedis) { mem.players.clear(); return; }
-  await redis([["DEL", LB], ["DEL", PROF]]);
+export const stringifyProfile = (p: Profile) => JSON.stringify({ nick: p.nick, avatar: p.avatar, group: p.group });
+
+export async function getProf(key: string): Promise<Profile | null> {
+  const raw = await run<string | null>(["HGET", K.PROF, key]);
+  return raw ? parseProfile(raw, key) : null;
 }
+export async function putProf(key: string, p: Profile) { await run(["HSET", K.PROF, key, stringifyProfile(p)]); }
+
+/** Top `n` of a board with their profiles. Pass n = 0 for "everyone". */
+export async function topOf(board: string, n: number, groupFallback?: (key: string) => Group | null): Promise<Entry[]> {
+  const flat = (await run<string[]>(["ZRANGE", board, 0, n <= 0 ? -1 : n - 1, "REV", "WITHSCORES"])) ?? [];
+  const keys: string[] = [], scores: number[] = [];
+  for (let i = 0; i < flat.length; i += 2) { keys.push(flat[i]); scores.push(scoreOf(parseFloat(flat[i + 1]))); }
+  if (!keys.length) return [];
+  const profs = (await run<(string | null)[]>(["HMGET", K.PROF, ...keys])) ?? [];
+  return keys.map((k, i) => {
+    const p = parseProfile(profs[i], k);
+    return { rank: i + 1, key: k, nick: p.nick, avatar: p.avatar, score: scores[i], group: p.group ?? groupFallback?.(k) ?? null };
+  });
+}
+
+/** 1-based place of a score on a board (ties share the better place) */
+export async function placeOf(board: string, score: number): Promise<number> {
+  return Number(await run(["ZCOUNT", board, String(score + 1), "+inf"])) + 1;
+}
+
+// ───────────────────────── admin login guard ─────────────────────────
 /** login brute-force guard: returns the number of failures in the current 5-minute window */
 export async function bumpFail(): Promise<number> {
-  if (!hasRedis) {
-    const now = Date.now(), f = mem.fails;
-    mem.fails = !f || f.until < now ? { n: 1, until: now + 300_000 } : { n: f.n + 1, until: f.until };
-    return mem.fails.n;
-  }
-  const [n] = (await redis([["INCR", "nc:admin:fails"], ["EXPIRE", "nc:admin:fails", 300]])) as [number];
+  const [n] = await exec([["INCR", "nc:admin:fails"], ["EXPIRE", "nc:admin:fails", 300]]);
   return Number(n);
 }
 export async function failCount(): Promise<number> {
-  if (!hasRedis) { const f = mem.fails; return f && f.until > Date.now() ? f.n : 0; }
-  const [n] = (await redis([["GET", "nc:admin:fails"]])) as [string | null];
-  return Number(n) || 0;
+  return Number(await run<string | null>(["GET", "nc:admin:fails"])) || 0;
 }
-export async function clearFails() {
-  if (!hasRedis) { mem.fails = undefined; return; }
-  await redis([["DEL", "nc:admin:fails"]]);
-}
+export async function clearFails() { await run(["DEL", "nc:admin:fails"]); }

@@ -1,13 +1,16 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Dict } from "@/game/i18n";
-import { NICK_MAX } from "@/game/config";
+import { Dict, Lang } from "@/game/i18n";
+import { Group, NICK_MAX } from "@/game/config";
 import { loadImage, lookupProfile, Profile, ProfileInfo, toAvatar } from "@/lib/client";
 import Avatar from "./Avatar";
+import { TeamBadge, TeamPicker } from "./Team";
 
-export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: { initial: Profile | null; t: Dict; onSave: (p: Profile) => void; onBack?: () => void; onClick: () => void }) {
+export default function ProfileScreen({ initial, t, lang, locked, onSave, onBack, onClick }: { initial: Profile | null; t: Dict; lang: Lang; locked: boolean; onSave: (p: Profile) => void | Promise<void>; onBack?: () => void; onClick: () => void }) {
   const [nick, setNick] = useState(initial?.nickname ?? "");
   const [avatar, setAvatar] = useState<string | null>(initial?.avatar ?? null);
+  // new players get a random pre-selected team (they can tap the other one)
+  const [group, setGroup] = useState<Group>(() => initial?.group ?? (Math.random() < 0.5 ? "nuts" : "fruits"));
   const [live, setLive] = useState(false);
   const [denied, setDenied] = useState(false);
   const [err, setErr] = useState("");
@@ -48,7 +51,7 @@ export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: {
   const save = () => {
     const n = nick.replace(/\s+/g, " ").trim().slice(0, NICK_MAX);
     if (!n) { setErr(t.nickRequired); return; }
-    stop(); onClick(); onSave({ nickname: n, avatar });
+    stop(); onClick(); void onSave({ nickname: n, avatar, group });
   };
 
   const search = async () => {
@@ -61,7 +64,7 @@ export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: {
     } catch { setSyncErr(t.syncOffline); }
     setBusy(false);
   };
-  const continueAs = () => { if (!found) return; onClick(); onSave({ nickname: found.nick, avatar: found.avatar }); };
+  const continueAs = () => { if (!found) return; onClick(); void onSave({ nickname: found.nick, avatar: found.avatar, group: found.group ?? undefined }); };
   const switchMode = (m: "new" | "sync") => { if (m === mode) return; onClick(); stop(); setMode(m); };
 
   return (
@@ -84,7 +87,7 @@ export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: {
             <div className="found">
               <Avatar src={found.avatar} size={56} />
               <div style={{ minWidth: 0 }}>
-                <div className="fn">{found.nick}</div>
+                <div className="fn">{found.nick} <TeamBadge group={found.group} lang={lang} short /></div>
                 <small>{t.syncFound}{found.best != null ? ` · ${t.syncBest}: ${found.best}${found.place ? ` · #${found.place}` : ""}` : ""}</small>
               </div>
             </div>
@@ -114,6 +117,7 @@ export default function ProfileScreen({ initial, t, onSave, onBack, onClick }: {
         <input ref={file} type="file" accept="image/*" hidden onChange={onFile} />
       </div>
       {denied && <div className="err">{t.cameraDenied}</div>}
+      <TeamPicker value={group} onChange={(g) => { onClick(); setGroup(g); }} locked={locked} t={t} lang={lang} />
       <div className="field">
         <label htmlFor="nick">{t.nickname}</label>
         <input id="nick" value={nick} maxLength={NICK_MAX} placeholder={t.nicknamePh} autoComplete="off" autoCapitalize="words"

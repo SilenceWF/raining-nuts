@@ -39,7 +39,7 @@ To reset the board before the party: Upstash console → delete keys `nc:lb` and
 | Combo | every **3 catches in a row** adds **+0.1** to the multiplier on food points (×1.1, ×1.2 … capped at ×2.0). A coal or a missed food resets it; a snowball doesn't |
 | Coal | catch it → **−100 points** (never below 0), basket cracks and slows for 0.8 s |
 | Snowball | catch it → basket is **frozen for 0.75 s**, no points lost |
-| Points | proportional to value / rarity: peanut & banana chip 10 · walnut, hazelnut 15 · almond, apricot, kiwi, fruit mix 20 · brazil, cashew, fig 25 · mango 30 · pecan 35 · pistachio 40 · macadamia 50 (rarer = fewer in the pool) |
+| Points | one shared **value ladder** (9 tiers, same points and counts for every team): 10 (×38) · 15 (×22) · 15 (×22) · 20 (×22) · 25 (×14) · 25 (×12) · 35 (×10) · 40 (×10) · 50 (×10). Each tier has a nut skin and a fruit skin – see *Teams* below (rarer = fewer in the pool) |
 | Speed | 1.2× faster than v1 (fall time, spawn rate and the basket speed cap) – a run is about 2 minutes |
 
 ### Why it's fair
@@ -52,13 +52,35 @@ To reset the board before the party: Upstash console → delete keys `nc:lb` and
 
 ### Leaderboard
 Nickname is the identity (case-insensitive). A new score only **replaces** the old one if it is **higher**; the
-selfie/nickname spelling follows the latest run. Top 10 shown (podium with gold/silver/bronze trophies for 1–3, list for 4–10);
+selfie/nickname spelling follows the latest run. Top 10 shown (during the competition there is an extra top-10 list per team, and a separate final board; podium with gold/silver/bronze trophies for 1–3, list for 4–10);
 if you're outside it, your place is shown next to your score.
 
 ### Playing again on another phone ("sync")
 On the first screen choose **I already play**, type the nickname you used before and tap *Continue* – the nickname and selfie are
 loaded from the leaderboard store (`GET /api/profile?nick=…`), so nobody has to retake the selfie. (A profile exists once the player
 has finished at least one game.)
+
+## Teams & the competition
+
+Players pick **Team Nuts 🥜** or **Team Fruits 🍑** (EL: Ομάδα Ξηροί Καρποί / Ομάδα Αποξ. Φρούτα) when they create their profile.
+
+| Phase | What happens |
+|---|---|
+| **Warm-up** (`open`) | Today's behaviour. Players can change team in *Edit profile*; the admin can move anyone. Players that existed before teams were introduced get a random, balanced team and see a one-time "You're on Team X" notice. |
+| **Part 1 · Qualifying** | *Admin → Start competition.* Teams are **locked**. Each player gets the admin-set number of runs (default 3, `0` = unlimited). Team Nuts only catch nuts, Team Fruits only fruits. Scores already on the board **count as part-1 results**. The leaderboard shows the overall list on top plus one list per team. |
+| **Part 2 · The final** | *Admin → Start final.* The top N of each team (default 10) are snapshotted as finalists. Only finalists can play (others see a "watch the big screen" message), every item is mixed (nuts + fruits), final scores start from zero on a separate board, and the final run cap applies (default 3). A team with fewer than N players sends everyone. |
+| **Finished** | *Admin → End the final.* `/tv` and the app show the winners – **prizes go to the final top 3**. |
+
+The server decides everything: which board a score goes to, whether the player may play, and how many runs are left – the client's team/phase is never trusted. A run counts when its score is submitted, so abandoning a game does not burn an attempt.
+
+**Fair items.** Both teams play the *same* ladder, so a Nuts score and a Fruits score are directly comparable:
+peanut/banana chip · walnut/raisin · hazelnut/cranberry · almond/apricot · brazil nut/kiwi · cashew/fig · pecan/mango · pistachio/date · macadamia/fruit mix. The final mixes both skins 50/50 in every tier.
+
+**Admin controls** (`/admin` → 🏁 Competition): step indicator, team counts, phase buttons (two-tap confirm), finalist preview, "re-pick finalists" option, rule caps (part-1 runs, final runs, finalists per team), shuffle teams (only while open), *Back one step* as an emergency undo (no data is deleted), per-player team toggle (works at any time), and two resets: **Reset scores** (keeps players and teams) or **Reset everything** (both need typing `RESET`).
+
+**Before the event:** do a dry run through all phases with a few test players, then press *Reset scores* (or *Reset everything*) and *Back* to warm-up if needed.
+
+> Teams, phases and run counters live in Redis – **without Upstash Redis nothing survives a restart** (the admin page warns about it).
 
 ## Scenery follows the real clock
 Sky, sun/moon, hills, trees and snow ground change with the player's local time (night → dawn → day → sunset → dusk, smooth
@@ -69,19 +91,20 @@ Preview any hour by adding `?time=14.5` (or `?time=22`) to the URL. Code: `src/g
 
 User: **`ThisIsNuts`**. The **first person to open `/admin` chooses the password** – do it right after the first deploy. After that setup is locked.
 
-- Turn the **prize line** on/off (shown on the home screen only while ON) and edit its EN / EL text.
-- See stats, search / remove players, reset the whole board (type `RESET`), change the password.
+- Run the **competition** (phases, run caps, teams) – see *Teams & the competition*.
+- Turn the **prize line** on/off (shown on the home screen only while ON) and edit its EN / EL text (default: "The final top 3 win a Dryfo gift box!").
+- See stats, search / remove players, move players between teams, reset scores or everything (type `RESET`), change the password.
 - Password is stored as a scrypt hash in Redis (`nc:admin`); session cookie is httpOnly, 12 h. 10 failed logins in 5 min lock login for a few minutes.
 - Forgot the password? Delete the `nc:admin` key in Upstash – the next visitor can set a new one.
 - Settings and password are only permanent when Upstash Redis is connected.
 
 ## Winners screen for the TV (`/tv`)
 
-Fullscreen live scoreboard for the venue screen: podium with Santa hats, a spotlight that cycles through the top players, live top-10, QR code and the prize line (when enabled). Refreshes every few seconds; scales to any screen size.
+Fullscreen live scoreboard for the venue screen, phase-aware: **Team Nuts | overall top-10 | Team Fruits** during warm-up and part 1; the **live final board** (finalists per team + final top list) during the final; and the **winners podium** (top 3 with Santa hats, trophies, team badges, team totals, prize line) once the final is ended. QR code in the corner. Refreshes every 5 s; scales to any screen size (designed for 16:9).
 
 ## Extras
 
-- **Share card** – the end screen has a share button that renders a 1080×1920 story image (selfie, score, place) and opens the phone's share sheet (falls back to a download).
+- **Share card** – the end screen has a share button that renders a 1080×1920 story image (selfie, team badge / FINAL badge, score, place) and opens the phone's share sheet (falls back to a download).
 - **Santa hats** on the top-3 podium faces.
 - **Combo flames** – gold flames from the basket at a 15-streak, blue flames at 30, plus MAX COMBO pop at ×2.
 - Wave banner sits high on the screen so it never covers the falling items.
@@ -91,10 +114,10 @@ Touch: drag anywhere · Mouse: move · Keyboard: ← → / A D · Esc: pause.
 
 ## Layout
 ```
-src/game/   config.ts (rules) · pool.ts (fair pool) · engine.ts (game) · sprites.ts (food art) ·
+src/game/   config.ts (rules, item ladder) · teams.ts (team looks) · pool.ts (fair pool) · engine.ts (game) · sprites.ts (food art) ·
             vfx.ts (sakuga-style effects) · scene.ts (night scene) · audio.ts (music+SFX) · i18n.ts
 src/components/  App, Home, Profile (selfie), GameScreen, EndScreen, Leaderboard, Fireworks …
-src/app/api/     score (POST) · leaderboard (GET) · profile (GET, sync mode)      src/lib/server/store.ts  Redis / in-memory
+src/app/api/     score · leaderboard · profile · state · settings · admin     src/lib/server/ store.ts (Redis / in-memory) · competition.ts (teams, phases, runs, boards)
 ```
 Rename the game: `appTitle` in `src/game/i18n.ts` and `metadata` in `src/app/layout.tsx`.
 

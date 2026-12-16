@@ -246,6 +246,43 @@ const draw: Record<FoodId, (c: Ctx) => void> = {
     for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283; c.beginPath(); c.ellipse(Math.cos(a) * 17, Math.sin(a) * 17, 2.2, 3.6, a + 1.57, 0, 7); c.fill(); }
     shine(c, -18, -20, 9, 3.5, -0.7, 0.35);
   },
+  raisin(c) {
+    // a little pile of wrinkly raisins
+    const bits: [number, number, number, number][] = [[-16, 10, 20, 0.5], [14, 12, 19, -0.4], [-2, -14, 21, 0.1]];
+    for (const [x, y, r, rot] of bits) {
+      c.save(); c.translate(x, y); c.rotate(rot);
+      c.beginPath(); c.ellipse(0, 0, r, r * 0.74, 0, 0, Math.PI * 2);
+      c.fillStyle = rad(c, 0, 0, 2, r + 4, [[0, "#9a5a86"], [0.6, "#6a2f5c"], [1, "#3c1634"]], -6, -6); c.fill();
+      stroke(c, "rgba(35,10,30,.9)", 2.6);
+      c.strokeStyle = "rgba(210,150,190,.45)"; c.lineWidth = 1.6;
+      for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(-r * 0.6, i * 4); c.quadraticCurveTo(0, i * 4 + 3, r * 0.6, i * 4 - 1); c.stroke(); }
+      shine(c, -r * 0.35, -r * 0.3, r * 0.28, r * 0.12, -0.5, 0.5);
+      c.restore();
+    }
+  },
+  cranberry(c) {
+    for (const [x, y, r] of [[-17, 12, 19], [17, 10, 18], [0, -14, 20]] as const) {
+      c.beginPath(); c.ellipse(x, y, r, r * 0.9, 0, 0, Math.PI * 2);
+      c.fillStyle = rad(c, x, y, 2, r + 4, [[0, "#ff7a86"], [0.55, "#d92a44"], [1, "#8a1026"]], x - 6, y - 6); c.fill();
+      stroke(c, "rgba(70,5,20,.9)", 2.6);
+      c.fillStyle = "rgba(255,225,225,.35)";
+      for (let i = 0; i < 6; i++) { c.beginPath(); c.arc(x - 8 + ((i * 7) % 17), y - 5 + ((i * 11) % 14), 1.6, 0, 7); c.fill(); }
+      c.beginPath(); c.arc(x + r * 0.3, y - r * 0.55, 3, 0, 7); c.fillStyle = "#5a1020"; c.fill();
+      shine(c, x - r * 0.4, y - r * 0.4, r * 0.3, r * 0.14, -0.6, 0.6);
+    }
+  },
+  date(c) {
+    c.rotate(-0.5);
+    c.beginPath();
+    c.moveTo(-40, 0); c.bezierCurveTo(-40, -26, -10, -30, 10, -28); c.bezierCurveTo(32, -26, 42, -14, 42, 0);
+    c.bezierCurveTo(42, 16, 30, 28, 8, 28); c.bezierCurveTo(-14, 28, -40, 24, -40, 0); c.closePath();
+    c.fillStyle = lin(c, -30, -26, 30, 30, [[0, "#b97a46"], [0.5, "#7d4519"], [1, "#4a230a"]]); c.fill();
+    stroke(c, "rgba(40,18,5,.92)");
+    c.strokeStyle = "rgba(230,175,110,.4)"; c.lineWidth = 1.8;
+    for (const y of [-14, -6, 2, 10, 18]) { c.beginPath(); c.moveTo(-30, y + 3); c.bezierCurveTo(-10, y - 4, 14, y + 5, 34, y - 1); c.stroke(); }
+    c.fillStyle = "#4a230a"; c.beginPath(); c.ellipse(-38, 0, 4, 6, 0, 0, 7); c.fill();
+    shine(c, -12, -15, 16, 3.4, -0.1, 0.4);
+  },
   mango(c) {
     c.rotate(-0.35);
     const rr = (x: number, y: number, w: number, h: number, r: number) => {

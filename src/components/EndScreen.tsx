@@ -1,18 +1,21 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Dict } from "@/game/i18n";
+import { Dict, Lang } from "@/game/i18n";
 import { AudioEngine } from "@/game/audio";
 import type { RunResult } from "@/game/engine";
-import { Entry, keyOf, postScore, Profile, queuePending, SubmitResult } from "@/lib/client";
-import Leaderboard, { BoardState } from "./Leaderboard";
+import { Boards, fetchBoard, keyOf, postScore, Profile, queuePending, ScoreRefused, SubmitResult } from "@/lib/client";
+import { BoardsView, BoardState } from "./Leaderboard";
+import { TeamBadge } from "./Team";
 import Fireworks from "./Fireworks";
 import { HomeIcon, ShareIcon } from "./Icons";
 import { makeShareCard } from "@/lib/shareCard";
 
-export default function EndScreen({ profile, result, t, audio, onAgain, onHome }: {
-  profile: Profile; result: RunResult; t: Dict; audio: AudioEngine; onAgain: () => void; onHome: () => void;
+export default function EndScreen({ profile, result, t, lang, audio, onAgain, onHome, onSubmitted }: {
+  profile: Profile; result: RunResult; t: Dict; lang: Lang; audio: AudioEngine; onAgain: () => void; onHome: () => void; onSubmitted?: () => void;
 }) {
   const [res, setRes] = useState<SubmitResult | null>(null);
+  const [boards, setBoards] = useState<Boards | null>(null);
+  const [refused, setRefused] = useState<"notFinalist" | "noRuns" | "closed" | "invalid" | null>(null);
   const [state, setState] = useState<BoardState>("loading");
   const [shown, setShown] = useState(0);
   const [queued, setQueued] = useState(false);
@@ -27,10 +30,14 @@ export default function EndScreen({ profile, result, t, audio, onAgain, onHome }
       const r = await postScore(profile, result.score);
       setRes(r); setState("ok"); setQueued(false);
       if (r.personalBest && r.place <= 3) audio.pop();
-    } catch {
+      onSubmitted?.();
+      void fetchBoard().then(setBoards).catch(() => null);
+    } catch (e) {
+      if (e instanceof ScoreRefused) { setRefused(e.reason); setState("ok"); onSubmitted?.(); void fetchBoard().then(setBoards).catch(() => null); return; }
       queuePending({ profile, score: result.score });
       setState("error"); setQueued(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile, result.score, audio]);
 
   useEffect(() => { if (sent.current) return; sent.current = true; void submit(); }, [submit]);
@@ -50,6 +57,7 @@ export default function EndScreen({ profile, result, t, audio, onAgain, onHome }
   const cardInput = useCallback(() => ({
     nickname: profile.nickname, avatar: profile.avatar, score: result.score, place: res?.place ?? null,
     caught: result.caught, goldens: result.goldens, bestStreak: result.bestStreak, lang: (t.langName === "EL" ? "el" : "en") as "el" | "en", url: window.location.origin + "/",
+    group: res?.group ?? profile.group ?? null, final: res?.board === "final",
   }), [profile, result, res, t.langName]);
   useEffect(() => { (window as unknown as { __card?: unknown }).__card = () => makeShareCard(cardInput()); }, [cardInput]);
 
@@ -70,8 +78,11 @@ export default function EndScreen({ profile, result, t, audio, onAgain, onHome }
     setSharing(false);
   };
 
-  const top: Entry[] = res?.top ?? [];
   const place = res?.place;
+  const isFinal = res?.board === "final";
+  const noMore = refused !== null || res?.runsLeft === 0 || res?.phase === "finished";
+  const runsChip = res?.runsLeft == null ? "" : res.runsLeft === 0 ? t.noRunsMsg : res.runsLeft === 1 ? t.runLeft : t.runsLeft.replace("{n}", String(res.runsLeft));
+  const refusedMsg = refused === "noRuns" ? t.noRunsMsg : refused === "notFinalist" ? t.notFinalistMsg : refused === "closed" ? t.closedMsg : refused ? t.offline : "";
   const great = !!res && (res.place <= 3 || res.personalBest);
   return (
     <>
@@ -83,27 +94,35 @@ export default function EndScreen({ profile, result, t, audio, onAgain, onHome }
           <div className="scoreRow">
             <div className="bigscore display">{shown}</div>
             <div className={`place ${place && place <= 3 ? "top3" : ""}`}>
-              <small>{t.place}</small>
+              <small>{isFinal ? t.finalPlace : t.place}</small>
               <b>{place ? `#${place}` : "…"}</b>
             </div>
           </div>
           {res?.personalBest ? <span className="badge">{t.newBest}</span>
             : res ? <span className="chip">{t.notBest}: <b>{res.best}</b> · #{res.place}</span> : <span style={{ height: 30 }} />}
+          {res && (
+            <div className="stats">
+              <TeamBadge group={res.group} lang={lang} />
+              {res.groupPlace != null && <span className="chip">{t.teamPlace}: <b>#{res.groupPlace}</b></span>}
+              {runsChip && <span className={`chip ${res.runsLeft === 0 ? "warnchip" : ""}`}>{runsChip}</span>}
+            </div>
+          )}
+          {refusedMsg && <div className="blockmsg">{refusedMsg}</div>}
           <div className="stats">
-            <span className="chip">🥜 {t.caught}: {result.caught}</span>
+            <span className="chip">{res?.group === "fruits" && res.board !== "final" ? "🍑" : "🥜"} {t.caught}: {result.caught}</span>
             {result.goldens > 0 && <span className="chip">⭐ {t.goldens}: {result.goldens}</span>}
             {result.coalsHit > 0 && <span className="chip">🔥 {t.coalsHit}: {result.coalsHit}</span>}
             {result.snowHit > 0 && <span className="chip">❄ {t.snowHit}: {result.snowHit}</span>}
             {result.bestStreak >= 3 && <span className="chip">✦ {t.bestCombo}: {result.bestStreak}</span>}
           </div>
           <div className="actions">
-            <button className="btn big" style={{ fontSize: 28, padding: "12px 22px", width: "auto" }} onClick={onAgain}>↻ {t.playAgain}</button>
+            <button className="btn big" style={{ fontSize: 28, padding: "12px 22px", width: "auto" }} disabled={noMore} onClick={onAgain}>{noMore ? "🔒" : "↻"} {t.playAgain}</button>
             <button className="btn green homebtn sharebtn" aria-label={t.share} disabled={sharing} onClick={share}><ShareIcon /></button>
             <button className="btn ghost homebtn" aria-label={t.home} onClick={onHome}><HomeIcon /></button>
           </div>
         </div>
         <div className="bottom">
-          <Leaderboard entries={top} total={res?.total ?? 0} state={state} myKey={keyOf(profile.nickname)} t={t}
+          <BoardsView boards={boards} state={boards ? state : state === "error" ? "error" : "loading"} myKey={keyOf(profile.nickname)} t={t} lang={lang}
             onRetry={submit} offlineNote={queued ? t.savedLater : t.offline} />
         </div>
       </div>

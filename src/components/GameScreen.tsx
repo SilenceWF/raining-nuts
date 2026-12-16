@@ -2,10 +2,12 @@
 import { useEffect, useRef } from "react";
 import { Game, RunResult } from "@/game/engine";
 import { AudioEngine } from "@/game/audio";
-import { Lang } from "@/game/i18n";
+import { Lang, tr } from "@/game/i18n";
+import type { Skin } from "@/game/config";
+import { TEAMS } from "@/game/teams";
 import { loadImage, Profile } from "@/lib/client";
 
-export default function GameScreen({ profile, lang, audio, onEnd }: { profile: Profile; lang: Lang; audio: AudioEngine; onEnd: (r: RunResult) => void }) {
+export default function GameScreen({ profile, lang, audio, skin, final, onEnd }: { profile: Profile; lang: Lang; audio: AudioEngine; skin: Skin; final: boolean; onEnd: (r: RunResult) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const endRef = useRef(onEnd);
@@ -32,7 +34,8 @@ export default function GameScreen({ profile, lang, audio, onEnd }: { profile: P
       const avatar = profile.avatar ? await loadImage(profile.avatar).catch(() => null) : null;
       if (dead || !canvas.current) return;
       game = new Game({
-        canvas: canvas.current, avatar, nickname: profile.nickname, lang, audio,
+        canvas: canvas.current, avatar, nickname: profile.nickname, lang, audio, skin,
+        teamLabel: final ? tr(lang).phaseFinal : skin === "mixed" ? undefined : `${TEAMS[skin].emoji} ${TEAMS[skin].name[lang]}`,
         reducedMotion: !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
         onEnd: (r) => endRef.current(r),
       });

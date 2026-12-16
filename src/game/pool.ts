@@ -1,5 +1,5 @@
 import {
-  FOODS, FoodId, WAVES, FOODS_PER_WAVE, GOLDEN_COUNT, FALL_TIME_START, FALL_TIME_STEP,
+  TIERS, Skin, FoodId, WAVES, FOODS_PER_WAVE, GOLDEN_COUNT, FALL_TIME_START, FALL_TIME_STEP,
   SPAWN_GAP_START, SPAWN_GAP_STEP, LEAD_IN, W, FOOD_BY_ID, COAL_COUNT, SNOW_COUNT,
 } from "./config";
 
@@ -43,12 +43,17 @@ const LANES = 7;
  * items and coals, same speed curve, same point budget in every wave). Only the ORDER
  * is shuffled (seeded) – so it's a fresh game each time, but nobody is luckier on paper.
  */
-export function buildPool(seed: number): PoolItem[] {
+export function buildPool(seed: number, skin: Skin = "mixed"): PoolItem[] {
   const rnd = mulberry32(seed);
 
   // 1. all 160 foods, sorted by value (rare/valuable first). Deterministic.
+  //    Every tier of the value ladder is skinned as a nut (Team Nuts), a fruit (Team Fruits) or split 50/50 (final).
   const foods: FoodId[] = [];
-  for (const f of FOODS) for (let i = 0; i < f.count; i++) foods.push(f.id);
+  for (const t of TIERS) {
+    for (let i = 0; i < t.count; i++) {
+      foods.push(skin === "nuts" ? t.nut : skin === "fruits" ? t.fruit : i % 2 === 0 ? t.nut : t.fruit);
+    }
+  }
   foods.sort((a, b) => FOOD_BY_ID[b].points - FOOD_BY_ID[a].points || a.localeCompare(b));
 
   // 2. snake-draft into waves so every wave holds about the same point budget.

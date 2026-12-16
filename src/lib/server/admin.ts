@@ -13,8 +13,8 @@ const SETTINGS = "nc:settings";
 export interface Settings { prizeOn: boolean; prizeEn: string; prizeEl: string }
 export const DEFAULT_SETTINGS: Settings = {
   prizeOn: false,
-  prizeEn: "Top 3 win a Dryfo gift box!",
-  prizeEl: "Οι 3 πρώτοι κερδίζουν ένα Dryfo gift box!",
+  prizeEn: "The final top 3 win a Dryfo gift box!",
+  prizeEl: "Οι 3 πρώτοι του τελικού κερδίζουν ένα Dryfo gift box!",
 };
 
 // ── password ────────────────────────────────────────────────

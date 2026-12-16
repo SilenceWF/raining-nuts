@@ -3,6 +3,8 @@ import {
   POOL_SIZE, TOTAL_ITEMS, ITEMS_PER_WAVE, WAVES, FOOD_BY_ID, FoodId, SNOW_STUN, COMBO_STEP, COMBO_MAX, comboMult,
 } from "./config";
 import { buildPool, PoolItem } from "./pool";
+import type { Skin } from "./config";
+import { STRIPES, TEAMS } from "./teams";
 import { getSprites, SpriteSet, SPRITE_LOGICAL } from "./sprites";
 import { Fx, FONT_DISPLAY, FONT_BODY, XMAS, bigText, drawSpeedLines, easeOutBack } from "./vfx";
 import { Scene, GROUND_Y } from "./scene";
@@ -32,6 +34,10 @@ export interface GameOpts {
   lang: Lang;
   audio: AudioEngine;
   seed?: number;
+  /** which items fall: a team's own kind, or everything (final) */
+  skin?: Skin;
+  /** HUD chip + countdown label, e.g. "🥜 Team Nuts" / "THE FINAL" */
+  teamLabel?: string;
   reducedMotion?: boolean;
   onEnd: (r: RunResult) => void;
 }
@@ -50,6 +56,7 @@ const COUNTDOWN = 3;
 
 export class Game {
   readonly seed: number;
+  readonly skin: Skin;
   pool: PoolItem[];
   state: "countdown" | "playing" | "ending" | "done" = "countdown";
   paused = false;
@@ -97,7 +104,8 @@ export class Game {
 
   constructor(private o: GameOpts) {
     this.seed = o.seed ?? ((Math.random() * 2 ** 31) | 0);
-    this.pool = buildPool(this.seed);
+    this.skin = o.skin ?? "mixed";
+    this.pool = buildPool(this.seed, this.skin);
     this.ctx = o.canvas.getContext("2d")!;
     this.t = tr(o.lang);
     this.fx.reduced = !!o.reducedMotion;
@@ -658,10 +666,10 @@ export class Game {
     }
     c.restore();
     // ribbon
-    c.fillStyle = "#d6182f"; c.beginPath(); c.moveTo(bx - 50, y + 20); c.lineTo(bx + 50, y + 20); c.lineTo(bx + 46, y + 31); c.quadraticCurveTo(bx, y + 40, bx - 46, y + 31); c.closePath(); c.fill();
-    c.fillStyle = "#ff5a6c"; c.fillRect(bx - 50, y + 21, 100, 2);
+    c.fillStyle = this.skin === "mixed" ? "#d6182f" : TEAMS[this.skin].dark; c.beginPath(); c.moveTo(bx - 50, y + 20); c.lineTo(bx + 50, y + 20); c.lineTo(bx + 46, y + 31); c.quadraticCurveTo(bx, y + 40, bx - 46, y + 31); c.closePath(); c.fill();
+    c.fillStyle = this.skin === "mixed" ? "#ff5a6c" : TEAMS[this.skin].color; c.fillRect(bx - 50, y + 21, 100, 2);
     // bow
-    c.fillStyle = "#e8283f";
+    c.fillStyle = this.skin === "mixed" ? "#e8283f" : TEAMS[this.skin].color;
     for (const s of [-1, 1]) { c.beginPath(); c.moveTo(bx, y + 28); c.quadraticCurveTo(bx + s * 22, y + 12, bx + s * 24, y + 30); c.quadraticCurveTo(bx + s * 18, y + 40, bx, y + 28); c.fill(); }
     c.fillStyle = "#a50f26"; c.beginPath(); c.arc(bx, y + 29, 5, 0, 7); c.fill();
     // front rim
@@ -706,7 +714,9 @@ export class Game {
     c.font = `44px ${FONT_DISPLAY}`; c.strokeStyle = "#2a0a24"; c.lineWidth = 8; c.lineJoin = "round";
     c.strokeText(String(left), W - 20, 92); c.fillStyle = "#fff"; c.fillText(String(left), W - 20, 92);
     const wd = c.measureText(String(left)).width;
-    c.drawImage(this.sprites.food.almond, W - 20 - wd - 40, 56, 36, 36);
+    const ix = W - 20 - wd - 40;
+    if (this.skin === "mixed") { c.drawImage(this.sprites.food.almond, ix - 16, 58, 32, 32); c.drawImage(this.sprites.food.apricot, ix + 8, 62, 32, 32); }
+    else c.drawImage(this.sprites.food[this.skin === "fruits" ? "apricot" : "almond"], ix, 56, 36, 36);
     // progress bar
     const bx = 20, by = 108, bw = W - 40, bh = 10;
     c.fillStyle = "rgba(10,15,50,.55)"; c.beginPath(); c.roundRect(bx, by, bw, bh, 5); c.fill();
@@ -714,7 +724,7 @@ export class Game {
     if (prog > 0) {
       c.save(); c.beginPath(); c.roundRect(bx, by, bw * prog, bh, 5); c.clip();
       for (let x = bx - 20 + ((this.time * 20) % 20); x < bx + bw; x += 20) {
-        c.fillStyle = "#e8283f"; c.fillRect(x, by, 10, bh); c.fillStyle = "#fff"; c.fillRect(x + 10, by, 10, bh);
+        c.fillStyle = STRIPES[this.skin][0]; c.fillRect(x, by, 10, bh); c.fillStyle = STRIPES[this.skin][1]; c.fillRect(x + 10, by, 10, bh);
       }
       c.restore();
     }
@@ -725,6 +735,14 @@ export class Game {
     const wv = Math.min(WAVES, Math.floor(Math.min(this.spawnIdx, TOTAL_ITEMS - 1) / ITEMS_PER_WAVE) + 1);
     c.textAlign = "center"; c.font = `700 11px ${FONT_BODY}`;
     label(`${t.wave} ${wv}/${WAVES}`, W / 2);
+    if (this.o.teamLabel) {
+      const col = this.skin === "mixed" ? "#ffd23a" : TEAMS[this.skin].color;
+      c.font = `700 12px ${FONT_BODY}`;
+      const tw = c.measureText(this.o.teamLabel).width + 22;
+      c.fillStyle = "rgba(10,15,50,.6)"; c.beginPath(); c.roundRect(W / 2 - tw / 2, 130, tw, 22, 11); c.fill();
+      c.strokeStyle = col; c.lineWidth = 1.5; c.stroke();
+      c.fillStyle = "#fff"; c.textAlign = "center"; c.fillText(this.o.teamLabel, W / 2, 145);
+    }
     // combo chip: multiplier + 3 pips that fill up towards the next +0.1
     const mult = comboMult(this.streak);
     const hot = this.streak >= COMBO_STEP;
@@ -760,7 +778,9 @@ export class Game {
       const s = easeOutBack(Math.min(1, f / 0.25));
       bigText(c, txt, W / 2, 360, 220, "#ffffff", "#ffd23a", -0.05, 1 - Math.max(0, f - 0.75) * 4, s, s);
       c.save(); c.textAlign = "center"; c.font = `700 17px ${FONT_BODY}`; c.fillStyle = "#fff"; c.globalAlpha = 0.9;
-      c.fillText(this.o.nickname, W / 2, 470); c.restore();
+      c.fillText(this.o.nickname, W / 2, 470);
+      if (this.o.teamLabel) { c.font = `700 22px ${FONT_BODY}`; c.fillStyle = this.skin === "mixed" ? "#ffd23a" : TEAMS[this.skin].color; c.strokeStyle = "rgba(10,15,50,.8)"; c.lineWidth = 5; c.strokeText(this.o.teamLabel, W / 2, 250); c.fillText(this.o.teamLabel, W / 2, 250); }
+      c.restore();
       if (f < 0.2) drawSpeedLines(c, W / 2, 360, Math.floor(this.time * 30), 0.35, "#fff", 170, 40, W, H);
     } else if (this.goT > 0) {
       const f = 1 - this.goT / 0.9;
@@ -776,7 +796,7 @@ export class Game {
       // sits just under the HUD, high above the action, so it never hides the falling nuts
       const y = 214;
       c.save(); c.globalAlpha = 0.92; c.rotate(-0.03);
-      c.fillStyle = "#c01a2e"; c.fillRect(-20, y - 30, W + 40, 60);
+      c.fillStyle = STRIPES[this.skin][0]; c.fillRect(-20, y - 30, W + 40, 60);
       c.save(); c.beginPath(); c.rect(-20, y - 30, W + 40, 60); c.clip();
       c.fillStyle = "rgba(255,255,255,.14)";
       for (let i = -10; i < 30; i++) { c.beginPath(); c.moveTo(i * 40, y - 30); c.lineTo(i * 40 + 20, y - 30); c.lineTo(i * 40 - 10, y + 30); c.lineTo(i * 40 - 30, y + 30); c.fill(); }

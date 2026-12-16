@@ -1,4 +1,5 @@
-import { H, W, FOODS, FoodId } from "@/game/config";
+import { W, foodsFor, FoodId, Group } from "@/game/config";
+import { TEAMS } from "@/game/teams";
 import { renderBackground } from "@/game/scene";
 import { skyAt } from "@/game/daytime";
 import { getSprites } from "@/game/sprites";
@@ -10,6 +11,8 @@ import { loadImage } from "./client";
 export interface CardInput {
   nickname: string; avatar: string | null; score: number; place: number | null;
   caught: number; goldens: number; bestStreak: number; lang: Lang; url: string;
+  /** team + whether this score is the final's (adds the team pill / FINAL badge) */
+  group?: Group | null; final?: boolean;
 }
 
 const CW = 1080, CH = 1920;          // 9:16 – perfect for stories / status
@@ -50,7 +53,7 @@ export async function makeShareCard(i: CardInput): Promise<Blob> {
   for (let k = 0; k < 90; k++) { c.globalAlpha = 0.35 + rnd() * 0.5; c.beginPath(); c.arc(rnd() * CW, rnd() * CH * 0.92, 2 + rnd() * 5, 0, 7); c.fill(); }
   c.globalAlpha = 1;
   const sp = getSprites();
-  const ids = FOODS.map((f) => f.id) as FoodId[];
+  const ids = foodsFor(i.final || !i.group ? "mixed" : i.group).map((f) => f.id) as FoodId[];
   const deco: [number, number, number, number, boolean][] = [
     [110, 640, 150, -0.4, false], [960, 560, 170, 0.5, true], [90, 1240, 160, 0.3, false], [985, 1180, 150, -0.6, false],
     [150, 960, 120, 0.8, true], [930, 880, 130, -0.2, false],
@@ -69,6 +72,17 @@ export async function makeShareCard(i: CardInput): Promise<Blob> {
   c.fillStyle = "#e6f4ff"; c.fillText(tag, CW / 2, 161);
   bigText(c, t.appTitle.toUpperCase(), CW / 2, 280, 124, "#ffffff", "#ffd23a", -0.02);
 
+  // team / final pill
+  if (i.group || i.final) {
+    const m = i.group ? TEAMS[i.group] : null;
+    const label = i.final ? `${m ? m.emoji + " " : ""}${t.phaseFinal}` : `${m!.emoji} ${m!.name[i.lang]}`;
+    c.font = `700 40px ${FONT_BODY}`;
+    const pw = c.measureText(label).width + 90, py = 930;
+    c.fillStyle = i.final ? "#ffd23a" : m!.dark; rr(c, CW / 2 - pw / 2, py, pw, 68, 34); c.fill();
+    c.strokeStyle = i.final ? "#fff" : m!.color; c.lineWidth = 6; c.stroke();
+    c.fillStyle = i.final ? "#5a2b00" : "#fff"; c.fillText(label, CW / 2, py + 36);
+  }
+
   // selfie with a Santa hat
   const ax = CW / 2, ay = 700, ar = 190;
   c.save(); c.shadowColor = "rgba(0,0,30,.5)"; c.shadowBlur = 40; c.shadowOffsetY = 14;
@@ -81,7 +95,7 @@ export async function makeShareCard(i: CardInput): Promise<Blob> {
   drawHat(c, ax + 30, ay - ar + 6, ar * 1.5, -0.2);
 
   // nickname + score
-  bigText(c, i.nickname, CW / 2, 1055, 96, "#ffffff", "#cfe9ff", 0);
+  bigText(c, i.nickname, CW / 2, 1075, 92, "#ffffff", "#cfe9ff", 0);
   c.font = `700 40px ${FONT_BODY}`; c.fillStyle = "rgba(255,255,255,.95)"; c.strokeStyle = "rgba(10,20,60,.7)"; c.lineWidth = 8; c.lineJoin = "round";
   c.strokeText(t.cardScore, CW / 2 - (i.place ? 150 : 0), 1160); c.fillText(t.cardScore, CW / 2 - (i.place ? 150 : 0), 1160);
   c.font = dfont(260, String(i.score));
@@ -97,7 +111,7 @@ export async function makeShareCard(i: CardInput): Promise<Blob> {
     const bw = 230, bh = 240, x0 = Math.min(bx, CW - bw - 50);
     c.fillStyle = medal ? "#ffd23a" : "rgba(255,255,255,.22)"; rr(c, x0, by - bh / 2, bw, bh, 40); c.fill();
     c.strokeStyle = "#fff"; c.lineWidth = 6; c.stroke();
-    c.fillStyle = medal ? "#5a2b00" : "#e6f4ff"; c.font = `700 34px ${FONT_BODY}`; c.fillText(t.cardPlace, x0 + bw / 2, by - 70);
+    c.fillStyle = medal ? "#5a2b00" : "#e6f4ff"; c.font = `700 ${i.final ? 27 : 34}px ${FONT_BODY}`; c.fillText(i.final ? t.finalPlace.toUpperCase() : t.cardPlace, x0 + bw / 2, by - 70);
     c.font = dfont(120, `#${i.place}`); c.fillStyle = medal ? "#7a1020" : "#ffd23a"; c.fillText(`#${i.place}`, x0 + bw / 2, by + 10);
     if (medal) { c.font = `70px ${FONT_BODY}`; c.fillText(["🥇", "🥈", "🥉"][i.place - 1], x0 + bw / 2, by + 85); }
   }
