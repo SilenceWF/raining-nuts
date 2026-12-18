@@ -113,6 +113,18 @@ User: **`ThisIsNuts`**. The **first person to open `/admin` chooses the password
 
 Fullscreen live scoreboard for the venue screen, phase-aware: **Team Nuts | overall top-10 | Team Fruits** during warm-up and part 1; the **live final board** (finalists per team + final top list) during the final; and the **winners podium** (top 3 with Santa hats, trophies, team badges, team totals, prize line) once the final is ended. QR code in the corner. Refreshes every 5 s; scales to any screen size (designed for 16:9).
 
+## Assets & A5 poster (`/assets`)
+
+The game has **no image files** – every food, the scenery, the Santa hat and the share card are drawn by code. Open **`https://<your-domain>/assets`** to export them:
+
+- **A5 poster (148 × 210 mm)** – live preview, Greek or English, choice of scene (night, dusk, sunset, day, dawn), editable QR address, prize line and an optional extra line (date / venue). Downloads: print **PDF with 3 mm bleed** (TrimBox set), PNG 1748×2480 (300 dpi), PNG with bleed (1818×2550).
+- **Backgrounds** – the game's landscape for each time of day, A5 300 dpi (and the full 9:16 game scene).
+- **Foods** – all 18 items, normal and golden, plus coal, snowball and star: transparent PNG, 1024 px.
+- **Extras** – Santa hat, title lettering, "Christmas Event" pill, QR code (PNG + SVG).
+- **Download everything (.zip)** – all of the above in folders.
+
+Everything is rendered in the browser with the game's own code (`src/lib/assetPack.ts`, sprites in `src/game/sprites.ts`), so the files always match the game. Set the address field to your **production domain** before printing and scan the preview with a phone. Fonts: Bangers, Fredoka and Comfortaa (free Google fonts) – install them if you edit the files elsewhere.
+
 ## Extras
 
 - **Share card** – the end screen has a share button that renders a 1080×1920 story image (selfie, team badge / FINAL badge, score, place) and opens the phone's share sheet (falls back to a download).

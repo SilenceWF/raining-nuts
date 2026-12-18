@@ -452,3 +452,22 @@ html.modal-open .screen, html.modal-open .qrpage { overflow: hidden !important; 
 .pinissued { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 8px; border-radius: 14px; background: rgba(255, 210, 58, 0.15); border: 2px solid var(--gold); font-weight: 600; }
 .pinbig-sm { font-family: var(--display); font-size: 28px; letter-spacing: 3px; color: var(--gold); }
 .pinfield label { display: block; margin-bottom: 2px; }
+
+/* ── /assets (asset pack + poster) ── */
+.assetpage { max-width: 1000px; }
+.assetpage .btnrow, .admin .btnrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.assetpage select { width: 100%; margin-top: 4px; padding: 11px 14px; font-size: 18px; font-family: var(--body); font-weight: 600; border-radius: 14px; border: 3px solid var(--glass-b); background: rgba(5, 10, 45, 0.7); color: #fff; }
+.posterbox { display: flex; gap: 18px; flex-wrap: wrap; width: 100%; align-items: flex-start; }
+.posterprev { position: relative; flex: none; width: min(100%, 437px); aspect-ratio: 148 / 210; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); background: #0b1030; }
+.posterprev canvas { width: 100%; height: 100%; display: block; }
+.posterprev .spin { position: absolute; right: 10px; top: 6px; font-size: 28px; }
+.posteropts { flex: 1 1 260px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.agrid { display: grid; gap: 8px; width: 100%; }
+.agrid.bgs { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.agrid.foods { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.acell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px; border-radius: 16px; background: rgba(255, 255, 255, 0.08); border: 2px solid var(--glass-b); color: #fff; font-family: var(--body); font-weight: 600; font-size: 13px; cursor: pointer; }
+.acell img { width: 92px; height: 92px; object-fit: contain; background: repeating-conic-gradient(rgba(255, 255, 255, 0.1) 0% 25%, transparent 0% 50%) 50% / 16px 16px; border-radius: 12px; }
+.acell.bgcell img { width: 100%; height: auto; aspect-ratio: 220 / 312; object-fit: cover; background: none; }
+.acell i { width: 92px; height: 92px; }
+.acell .two { display: flex; gap: 4px; }
+.acell .two .btn.small { padding: 4px 10px; font-size: 14px; }

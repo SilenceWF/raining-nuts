@@ -306,12 +306,6 @@ export type SpriteSet = {
   star: HTMLCanvasElement;
 };
 
-function mk(): [HTMLCanvasElement, Ctx] {
-  const cv = document.createElement("canvas");
-  cv.width = cv.height = SPRITE_PX;
-  return [cv, cv.getContext("2d")!];
-}
-
 function drawCoal(c: Ctx) {
   const pts: [number, number][] = [];
   const n = 9;
@@ -378,31 +372,47 @@ function drawStar(c: Ctx) {
   c.closePath(); c.fill();
 }
 
+/** Draws one sprite on a fresh transparent px×px canvas (the art is procedural, so it is crisp at any size). */
+function paint(px: number, fn: (c: Ctx) => void): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = px;
+  const c = cv.getContext("2d")!;
+  c.translate(px / 2, px / 2); c.scale(px / 100, px / 100);
+  fn(c);
+  return cv;
+}
+
+/** A food at any size; `golden` = the gold-tinted version used for the golden item. */
+export function renderFood(id: FoodId, px: number, golden = false): HTMLCanvasElement {
+  const cv = paint(px, draw[id]);
+  if (!golden) return cv;
+  const gv = document.createElement("canvas");
+  gv.width = gv.height = px;
+  const g = gv.getContext("2d")!, k = px / SPRITE_PX;
+  g.drawImage(cv, 0, 0);
+  g.globalCompositeOperation = "source-atop";
+  g.fillStyle = lin(g, 0, 20 * k, px, px - 10 * k, [[0, "#fff6b0"], [0.35, "#ffd23a"], [0.7, "#f0a500"], [1, "#fff0a0"]]);
+  g.globalAlpha = 0.88; g.fillRect(0, 0, px, px);
+  g.globalAlpha = 0.3; g.drawImage(cv, 0, 0);
+  g.globalAlpha = 1;
+  return gv;
+}
+
+/** Coal, snowball or the bonus star at any size. */
+export function renderHazard(kind: "coal" | "snow" | "star", px: number): HTMLCanvasElement {
+  return paint(px, kind === "coal" ? drawCoal : kind === "snow" ? drawSnow : drawStar);
+}
+
 let cache: SpriteSet | null = null;
 export function getSprites(): SpriteSet {
   if (cache) return cache;
   const food = {} as SpriteSet["food"];
   const golden = {} as SpriteSet["golden"];
-  const scale = SPRITE_PX / 100;
   (Object.keys(draw) as FoodId[]).forEach((id) => {
-    const [cv, c] = mk();
-    c.translate(SPRITE_PX / 2, SPRITE_PX / 2); c.scale(scale, scale);
-    draw[id](c);
-    food[id] = cv;
-
-    const [gv, g] = mk();
-    g.drawImage(cv, 0, 0);
-    g.globalCompositeOperation = "source-atop";
-    g.fillStyle = lin(g, 0, 20, SPRITE_PX, SPRITE_PX - 10, [[0, "#fff6b0"], [0.35, "#ffd23a"], [0.7, "#f0a500"], [1, "#fff0a0"]]);
-    g.globalAlpha = 0.88; g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
-    g.globalAlpha = 0.3; g.drawImage(cv, 0, 0);
-    g.globalAlpha = 1;
-    golden[id] = gv;
+    food[id] = renderFood(id, SPRITE_PX);
+    golden[id] = renderFood(id, SPRITE_PX, true);
   });
-  const [cc, cx] = mk(); cx.translate(SPRITE_PX / 2, SPRITE_PX / 2); cx.scale(scale, scale); drawCoal(cx);
-  const [sv, sx] = mk(); sx.translate(SPRITE_PX / 2, SPRITE_PX / 2); sx.scale(scale, scale); drawStar(sx);
-  const [nv, nx] = mk(); nx.translate(SPRITE_PX / 2, SPRITE_PX / 2); nx.scale(scale, scale); drawSnow(nx);
-  cache = { food, golden, coal: cc, snow: nv, star: sv };
+  cache = { food, golden, coal: renderHazard("coal", SPRITE_PX), snow: renderHazard("snow", SPRITE_PX), star: renderHazard("star", SPRITE_PX) };
   return cache;
 }
 
